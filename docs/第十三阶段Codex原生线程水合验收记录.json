@@ -1,0 +1,119 @@
+{
+  "run_id": "20261204-111255-89e9e0",
+  "thread_prefix": "agenttransfer-acceptance-20261204-111255-89e9e0",
+  "codex_version": "codex-cli 0.155.0",
+  "codex_bin": "C:\\Users\\<user>\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\node_modules\\@openai\\codex-win32-x64\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe",
+  "codex_home_kind": "user_default",
+  "platform": "win32",
+  "t1_ok": true,
+  "t1_reason": null,
+  "evidence": [
+    {
+      "test": "T1",
+      "status": "pass",
+      "thread_id": "01a23f0a-82ef-7ab1-b534-fd8c5f31efdc",
+      "cleanup": "deleted",
+      "elapsed_ms": 7776
+    },
+    {
+      "test": "T2",
+      "status": "partial",
+      "thread_id": "01a23f0a-8561-7fe1-8c15-ce3edd3a1081",
+      "injected": 2,
+      "readback_count": 0,
+      "readback_status": "verified",
+      "reason": "items_list_empty_for_injected_items",
+      "cleanup": "deleted",
+      "canary_exists": false,
+      "elapsed_ms": 8316
+    },
+    {
+      "test": "T3",
+      "status": "pass",
+      "thread_id": "01a23f0a-877a-74e2-b6b4-d14f4b68bb07",
+      "injected": 3,
+      "readback_count": 0,
+      "tool_items": "accepted",
+      "canary_exists": false,
+      "cleanup": "deleted",
+      "elapsed_ms": 8881
+    },
+    {
+      "test": "T4",
+      "status": "partial",
+      "thread_id": "01a23f0a-8e2d-7033-9523-5a8d4861b117",
+      "source": "session",
+      "turns": 20,
+      "injected": 31,
+      "readback_count": 0,
+      "readback_status": "verified",
+      "reason": "items_list_empty_for_injected_items",
+      "cleanup": "deleted",
+      "canary_exists": false,
+      "elapsed_ms": 10674
+    },
+    {
+      "test": "T5",
+      "status": "pass",
+      "thread_id": "01a23f0a-90af-7cd1-9b9d-cf0ac1b8cbd1",
+      "injected": 3,
+      "duplicate_skipped": 1,
+      "cleanup": "deleted",
+      "canary_exists": false,
+      "elapsed_ms": 11258
+    },
+    {
+      "test": "T6",
+      "status": "pass",
+      "thread_id": "01a23f0a-92e9-79b3-bafd-77b5e767580c",
+      "injected": 2,
+      "skipped_output": 1,
+      "cleanup": "deleted",
+      "canary_exists": false,
+      "elapsed_ms": 11878
+    },
+    {
+      "test": "T7",
+      "status": "pass",
+      "thread_id": "01a23f0a-9584-7883-9493-45882c9061d2",
+      "injected": 2,
+      "skipped_output": 1,
+      "cleanup": "deleted",
+      "canary_exists": false,
+      "elapsed_ms": 12501
+    },
+    {
+      "test": "T8",
+      "status": "partial",
+      "thread_id": "01a23f0a-97c1-7b81-b5be-f5ab1c226ac6",
+      "injected": 2,
+      "readback_count": 0,
+      "readback_status": "verified",
+      "pages": 1,
+      "item_types": {},
+      "reason": "items_list_empty_for_injected_items",
+      "cleanup": "deleted",
+      "elapsed_ms": 13125
+    },
+    {
+      "test": "T9",
+      "status": "pass",
+      "thread_id": "01a23f0a-9a35-77d0-b401-2aaa02d52927",
+      "cleanup": "deleted",
+      "elapsed_ms": 13724
+    },
+    {
+      "test": "T10",
+      "status": "pass",
+      "thread_id": "01a23f0a-9cbd-7b52-a79b-e1637b9a2146",
+      "recalled": true,
+      "tool_attempted": false,
+      "agent_messages": 1,
+      "canary_exists": false,
+      "readback_after_turn": 2,
+      "readback_status": "verified",
+      "cleanup": "deleted",
+      "elapsed_ms": 22898
+    }
+  ]
+}
