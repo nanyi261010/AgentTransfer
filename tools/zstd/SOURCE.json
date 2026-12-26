@@ -1,0 +1,9 @@
+{
+  "name": "zstd",
+  "version": "1.6.0",
+  "asset": "zstd-v1.6.0-win64.zip",
+  "url": "https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-v1.6.0-win64.zip",
+  "sha256": "9bcb7c177aeac2cac5855683281af2dad59485bb45a43bea1e7716684ae2b408",
+  "license": "BSD-3-Clause",
+  "note": "Windows x64 CLI, static build from the official release. Only used read-only to decompress Codex .jsonl.zst rollouts."
+}

@@ -1,0 +1,940 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agenttransfer.local/schema/handoff.v0.schema.json",
+  "title": "AgentTransfer 接手卡与清单 v0",
+  "description": "第一阶段冻结的数据契约。页面、样例与后续打包均以此为唯一数据源。v0 只描述材料，不执行迁移。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "handoff_id",
+    "generated_at",
+    "generator",
+    "sample",
+    "data_origin",
+    "source_and_scope",
+    "current_task",
+    "rules",
+    "git_scene",
+    "dependencies",
+    "delivery_checks",
+    "manifest"
+  ],
+  "properties": {
+    "schema_version": { "const": "agenttransfer.handoff.v0" },
+    "handoff_id": { "$ref": "#/$defs/id" },
+    "generated_at": { "$ref": "#/$defs/dateTime" },
+    "generator": { "$ref": "#/$defs/generator" },
+    "sample": {
+      "type": "boolean",
+      "description": "为 true 时页面必须显示样例标识，避免被误认为真实交接。"
+    },
+    "data_origin": {
+      "type": "string",
+      "enum": ["real", "illustrative"],
+      "description": "real=真实会话/仓库；illustrative=为验收构造的示例材料。"
+    },
+    "source_and_scope": { "$ref": "#/$defs/sourceAndScope" },
+    "current_task": { "$ref": "#/$defs/currentTask" },
+    "rules": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/rule" }
+    },
+    "git_scene": { "$ref": "#/$defs/gitScene" },
+    "dependencies": { "$ref": "#/$defs/dependencies" },
+    "delivery_checks": { "$ref": "#/$defs/deliveryChecks" },
+    "manifest": { "$ref": "#/$defs/manifest" },
+    "notes": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 2,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+    },
+    "shortText": { "type": "string", "minLength": 1, "maxLength": 240 },
+    "longText": { "type": "string", "minLength": 1 },
+    "dateTime": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "sha256Hex": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "sha256Tagged": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+    "gitSha": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?![A-Za-z]:)(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\).+$",
+      "description": "清单内相对路径，使用 /，不得是绝对路径（含盘符）、不得包含 .. 或反斜杠。"
+    },
+    "generator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "phase"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "phase": { "type": "string", "minLength": 1 },
+        "notes": { "type": "string" }
+      }
+    },
+    "projectIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "value", "verification", "verified_by"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["git_repository", "local_directory", "unknown"]
+        },
+        "value": { "type": "string", "minLength": 1 },
+        "verification": {
+          "type": "string",
+          "enum": ["verified", "unverified", "mismatch"]
+        },
+        "verified_by": {
+          "type": "string",
+          "enum": ["git_remote", "git_toplevel", "user_confirmed", "none"]
+        },
+        "detail": { "type": "string" }
+      }
+    },
+    "accessCapability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "read_only", "adapter_status"],
+      "properties": {
+        "method": {
+          "type": "string",
+          "enum": ["auto_read", "file_import", "user_excerpt"]
+        },
+        "adapter": { "type": "string", "minLength": 1 },
+        "adapter_status": {
+          "type": "string",
+          "enum": ["verified", "degraded", "unavailable", "not_applicable"]
+        },
+        "read_only": { "type": "boolean" },
+        "storage_locations": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "verified_fields": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "limitations": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "method": { "const": "auto_read" } } },
+          "then": { "required": ["adapter", "verified_fields"] }
+        }
+      ]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_id",
+        "tool",
+        "product",
+        "version",
+        "distribution",
+        "mode",
+        "access",
+        "sessions"
+      ],
+      "properties": {
+        "source_id": { "$ref": "#/$defs/id" },
+        "tool": { "type": "string", "minLength": 1 },
+        "product": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "runtime_version": { "type": "string" },
+        "distribution": {
+          "type": "string",
+          "enum": ["cn", "international", "unknown"]
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["ide_chat", "solo", "desktop", "cli", "plugin", "extension", "unknown"]
+        },
+        "access": { "$ref": "#/$defs/accessCapability" },
+        "sessions": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/session" }
+        }
+      }
+    },
+    "session": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "session_id",
+        "id_kind",
+        "title",
+        "activity",
+        "project_link",
+        "preview",
+        "selection",
+        "completeness",
+        "content_fingerprint",
+        "messages"
+      ],
+      "properties": {
+        "session_id": { "type": "string", "minLength": 1 },
+        "id_kind": {
+          "type": "string",
+          "enum": ["native", "derived", "unknown"]
+        },
+        "title": { "$ref": "#/$defs/sessionTitle" },
+        "activity": { "$ref": "#/$defs/activity" },
+        "project_link": { "$ref": "#/$defs/projectLink" },
+        "preview": { "$ref": "#/$defs/sessionPreview" },
+        "selection": { "$ref": "#/$defs/selection" },
+        "completeness": { "$ref": "#/$defs/completeness" },
+        "content_fingerprint": { "$ref": "#/$defs/sha256Tagged" },
+        "messages": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/message" }
+        }
+      }
+    },
+    "sessionTitle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "origin"],
+      "properties": {
+        "value": { "type": ["string", "null"] },
+        "origin": {
+          "type": "string",
+          "enum": ["native", "fallback", "user", "none"]
+        },
+        "previous_value": { "type": ["string", "null"] },
+        "is_duplicate": { "type": "boolean" },
+        "note": { "type": "string" }
+      }
+    },
+    "activity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["started_at", "last_at", "message_count", "user_message_count"],
+      "properties": {
+        "started_at": { "$ref": "#/$defs/dateTime" },
+        "last_at": { "$ref": "#/$defs/dateTime" },
+        "message_count": { "type": "integer", "minimum": 1 },
+        "user_message_count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "projectLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "method"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["verified", "unverified", "mismatch", "unknown"]
+        },
+        "method": {
+          "type": "string",
+          "enum": ["cwd_prefix", "git_remote", "workspace_map", "user_declared", "none"]
+        },
+        "matched_path": { "type": "string" },
+        "git_sha": { "type": "string", "pattern": "^[a-f0-9]{7,40}$" },
+        "detail": { "type": "string" }
+      }
+    },
+    "sessionPreview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "role_verified",
+        "first_user_message",
+        "last_user_message"
+      ],
+      "properties": {
+        "role_verified": {
+          "type": "boolean",
+          "description": "角色是否由来源工具可靠给出；手工摘录通常为 false。"
+        },
+        "first_user_message": { "type": ["string", "null"] },
+        "last_user_message": { "type": ["string", "null"] },
+        "first_excerpt": {
+          "type": ["string", "null"],
+          "description": "角色未核验时用于辨认的首段摘录。"
+        },
+        "last_excerpt": {
+          "type": ["string", "null"],
+          "description": "角色未核验时用于辨认的末段摘录。"
+        }
+      }
+    },
+    "cutoff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["session_end", "message", "timestamp", "none"]
+        },
+        "message_id": { "type": "string", "minLength": 1 },
+        "timestamp": { "$ref": "#/$defs/dateTime" },
+        "label": { "type": "string" },
+        "inclusive": { "type": "boolean" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "message" } } },
+          "then": { "required": ["message_id", "label"] }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "timestamp" } } },
+          "then": { "required": ["timestamp"] }
+        }
+      ]
+    },
+    "selection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["selected", "previewed"],
+      "properties": {
+        "selected": { "type": "boolean" },
+        "previewed": { "type": "boolean" },
+        "cutoff": { "$ref": "#/$defs/cutoff" },
+        "reason": { "type": "string" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "selected": { "const": true } } },
+          "then": { "properties": { "previewed": { "const": true } } }
+        }
+      ]
+    },
+    "completeness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["truncated", "missing"],
+      "properties": {
+        "truncated": { "type": "boolean" },
+        "missing": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "message": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["message_id", "ordinal", "role", "created_at", "text", "native_ref"],
+      "properties": {
+        "message_id": { "$ref": "#/$defs/id" },
+        "ordinal": { "type": "integer", "minimum": 1 },
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant", "tool", "system", "unknown"]
+        },
+        "created_at": { "$ref": "#/$defs/dateTime" },
+        "text": { "type": "string", "minLength": 1 },
+        "native_ref": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "value"],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": ["rollout_ordinal", "native_id", "clipboard", "manual"]
+            },
+            "value": { "type": "string", "minLength": 1 }
+          }
+        },
+        "ownership": {
+          "type": "string",
+          "enum": ["verified", "unverified"],
+          "description": "手工摘录中无法识别的角色/归属使用 unverified。"
+        }
+      }
+    },
+    "textSpan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end"],
+      "properties": {
+        "start": { "type": "integer", "minimum": 0 },
+        "end": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "verificationAssertion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["assertion_id", "kind", "target", "rule_refs", "message"],
+      "properties": {
+        "assertion_id": { "$ref": "#/$defs/id" },
+        "kind": {
+          "type": "string",
+          "enum": ["ast_signature", "ast_forbidden_call", "regex_forbidden", "regex_required"]
+        },
+        "target": { "$ref": "#/$defs/relativePath" },
+        "function": { "type": "string", "minLength": 1 },
+        "params": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "defaults": {
+          "type": "object",
+          "additionalProperties": { "type": ["string", "number", "integer", "boolean", "null"] }
+        },
+        "pattern": { "type": "string", "minLength": 1 },
+        "rule_refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/id" }
+        },
+        "message": { "type": "string", "minLength": 1 }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "ast_signature" } }, "required": ["kind"] },
+          "then": { "required": ["function", "params"] }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "ast_forbidden_call" } }, "required": ["kind"] },
+          "then": { "required": ["function"] }
+        },
+        {
+          "if": {
+            "properties": { "kind": { "enum": ["regex_forbidden", "regex_required"] } },
+            "required": ["kind"]
+          },
+          "then": { "required": ["pattern"] }
+        }
+      ]
+    },
+    "evidenceRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "evidence_id",
+        "source_id",
+        "session_id",
+        "message_id",
+        "quote",
+        "text_span"
+      ],
+      "properties": {
+        "evidence_id": { "$ref": "#/$defs/id" },
+        "source_id": { "$ref": "#/$defs/id" },
+        "session_id": { "type": "string", "minLength": 1 },
+        "message_id": { "$ref": "#/$defs/id" },
+        "quote": { "type": "string", "minLength": 1 },
+        "text_span": { "$ref": "#/$defs/textSpan" },
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant", "tool", "system", "unknown"]
+        },
+        "note": { "type": "string" },
+        "supplementary": {
+          "type": "boolean",
+          "description": "补充摘录。归属未核验时仍可用于审阅，但不得单独作为执行目标。"
+        }
+      }
+    },
+    "manualAnnotation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "annotator", "annotated_at"],
+      "properties": {
+        "method": {
+          "type": "string",
+          "enum": ["manual", "assisted", "auto"]
+        },
+        "annotator": { "type": "string", "minLength": 1 },
+        "annotated_at": { "$ref": "#/$defs/dateTime" },
+        "note": { "type": "string" },
+        "run_id": { "type": "string" }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule_id",
+        "topic",
+        "statement",
+        "status",
+        "rationale",
+        "evidence_refs",
+        "annotation"
+      ],
+      "properties": {
+        "rule_id": { "$ref": "#/$defs/id" },
+        "topic": { "$ref": "#/$defs/shortText" },
+        "statement": { "$ref": "#/$defs/longText" },
+        "status": {
+          "type": "string",
+          "enum": ["active", "superseded", "abandoned", "unresolved"]
+        },
+        "rationale": { "type": "string" },
+        "superseded_by_rule_id": { "$ref": "#/$defs/id" },
+        "superseded_note": { "type": "string" },
+        "evidence_refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/evidenceRef" }
+        },
+        "annotation": { "$ref": "#/$defs/manualAnnotation" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "status": { "const": "superseded" } } },
+          "then": { "required": ["superseded_by_rule_id"] }
+        }
+      ]
+    },
+    "currentTask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "confirmed_by_user",
+        "confirmed_at",
+        "status",
+        "completed",
+        "remaining",
+        "allowed_paths",
+        "do_not_change",
+        "verification",
+        "open_questions"
+      ],
+      "properties": {
+        "title": { "$ref": "#/$defs/shortText" },
+        "confirmed_by_user": { "type": "boolean" },
+        "confirmed_at": { "$ref": "#/$defs/dateTime" },
+        "status": {
+          "type": "string",
+          "enum": ["not_started", "in_progress", "blocked", "done", "unknown"]
+        },
+        "completed": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "remaining": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "allowed_paths": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "do_not_change": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "frozen_tests": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/relativePath" },
+          "description": "冻结验收测试路径；接手者不得修改。必须是包内相对路径，不得包含 .. 或反斜杠。"
+        },
+        "protected_paths": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/relativePath" },
+          "description": "不得改动的具体文件路径；守卫编译时与 frozen_tests 合并。"
+        },
+        "verification": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["commands"],
+          "properties": {
+            "commands": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["command_id", "cwd", "command", "expected"],
+                "properties": {
+                  "command_id": { "$ref": "#/$defs/id" },
+                  "cwd": { "type": "string", "minLength": 1 },
+                  "command": { "type": "string", "minLength": 1 },
+                  "expected": { "type": "string", "minLength": 1 },
+                  "expected_contains": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "可选；命令输出必须包含该文本，不填时只校验退出码。"
+                  },
+                  "notes": { "type": "string" }
+                }
+              }
+            },
+            "assertions": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/verificationAssertion" },
+              "description": "可选；守卫编译为静态检查断言。旧包不填也能通过校验。"
+            }
+          }
+        },
+        "open_questions": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "fileChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "change_type"],
+      "properties": {
+        "path": { "$ref": "#/$defs/relativePath" },
+        "change_type": {
+          "type": "string",
+          "enum": ["added", "modified", "deleted", "renamed"]
+        },
+        "additions": { "type": "integer", "minimum": 0 },
+        "deletions": { "type": "integer", "minimum": 0 },
+        "is_chinese_path": { "type": "boolean" }
+      }
+    },
+    "untrackedFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "bytes", "sha256", "selected", "content_ref"],
+      "properties": {
+        "path": { "$ref": "#/$defs/relativePath" },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "sha256": { "$ref": "#/$defs/sha256Hex" },
+        "selected": { "type": "boolean" },
+        "content_ref": { "$ref": "#/$defs/relativePath" },
+        "excluded_reason": {
+          "type": "string",
+          "description": "selected=false 时说明排除原因；该文件不进入交接包。"
+        }
+      }
+    },
+    "changeSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["present", "file_count", "files"],
+      "properties": {
+        "present": { "type": "boolean" },
+        "file_count": { "type": "integer", "minimum": 0 },
+        "patch_ref": { "type": ["string", "null"] },
+        "patch_sha256": {
+          "oneOf": [
+            { "$ref": "#/$defs/sha256Hex" },
+            { "type": "null" }
+          ]
+        },
+        "files": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/fileChange" }
+        }
+      }
+    },
+    "gitScene": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_key",
+        "repository",
+        "baseline_commit",
+        "apply_order",
+        "staged",
+        "unstaged",
+        "untracked",
+        "notes"
+      ],
+      "properties": {
+        "project_key": { "$ref": "#/$defs/id" },
+        "repository": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["root_hint", "branch", "remote", "is_dirty"],
+          "properties": {
+            "root_hint": { "type": "string", "minLength": 1 },
+            "branch": { "type": "string", "minLength": 1 },
+            "remote": { "type": ["string", "null"] },
+            "is_dirty": { "type": "boolean" },
+            "root_commit_sha": {
+              "$ref": "#/$defs/gitSha",
+              "description": "仓库根提交；接收端优先用它核对仓库身份。"
+            },
+            "remote_normalized": {
+              "type": ["string", "null"],
+              "description": "归一化后的 origin URL，仅作辅助核对，不用于单独判定身份。"
+            },
+            "identity_note": { "type": "string" }
+          }
+        },
+        "baseline_commit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sha", "short_sha", "subject", "committed_at", "availability"],
+          "properties": {
+            "sha": { "$ref": "#/$defs/gitSha" },
+            "short_sha": { "type": "string", "pattern": "^[a-f0-9]{7,12}$" },
+            "subject": { "type": "string", "minLength": 1 },
+            "committed_at": { "$ref": "#/$defs/dateTime" },
+            "availability": {
+              "type": "string",
+              "enum": ["required", "optional", "unknown"]
+            }
+          }
+        },
+        "apply_order": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "enum": ["staged", "unstaged", "untracked"] }
+        },
+        "staged": { "$ref": "#/$defs/changeSet" },
+        "unstaged": { "$ref": "#/$defs/changeSet" },
+        "untracked": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["selected", "files"],
+          "properties": {
+            "selected": { "type": "boolean" },
+            "files": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/untrackedFile" }
+            }
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "snapshot": { "$ref": "#/$defs/snapshot" }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fingerprint", "computed_at", "covers"],
+      "properties": {
+        "fingerprint": { "$ref": "#/$defs/sha256Tagged" },
+        "computed_at": { "$ref": "#/$defs/dateTime" },
+        "covers": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "enum": [
+              "baseline_commit",
+              "root_commit",
+              "staged_patch",
+              "unstaged_patch",
+              "selected_untracked_files",
+              "selected_sessions"
+            ]
+          }
+        }
+      }
+    },
+    "dependencies": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "entries", "notes"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["none", "declared", "undeclared"]
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "dependency_id",
+              "name",
+              "kind",
+              "required",
+              "declared_in",
+              "verification"
+            ],
+            "properties": {
+              "dependency_id": { "$ref": "#/$defs/id" },
+              "name": { "type": "string", "minLength": 1 },
+              "kind": {
+                "type": "string",
+                "enum": ["runtime", "library", "service", "config"]
+              },
+              "required": { "type": "boolean" },
+              "declared_in": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "version_hint": { "type": "string" },
+              "config_refs": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "verification": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["configured", "reachable", "invoked"],
+                "properties": {
+                  "configured": { "$ref": "#/$defs/dependencyState" },
+                  "reachable": { "$ref": "#/$defs/dependencyState" },
+                  "invoked": { "$ref": "#/$defs/dependencyState" }
+                }
+              },
+              "minimal_check": { "type": "string" }
+            }
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "dependencyState": {
+      "type": "string",
+      "enum": ["not_started", "ok", "failed", "not_applicable"]
+    },
+    "deliveryChecks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["integrity", "checks", "missing", "failures", "next_step"],
+      "properties": {
+        "integrity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["algorithm", "manifest_digest", "result", "checked_at", "detail"],
+          "properties": {
+            "algorithm": { "const": "sha256" },
+            "manifest_digest": { "$ref": "#/$defs/sha256Tagged" },
+            "result": {
+              "type": "string",
+              "enum": ["pass", "fail", "not_run"]
+            },
+            "checked_at": { "$ref": "#/$defs/dateTime" },
+            "detail": { "type": "string" }
+          }
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["check_id", "name", "target", "result", "detail"],
+            "properties": {
+              "check_id": { "$ref": "#/$defs/id" },
+              "name": { "type": "string", "minLength": 1 },
+              "target": { "type": "string", "minLength": 1 },
+              "result": {
+                "type": "string",
+                "enum": ["pass", "fail", "not_run", "not_applicable"]
+              },
+              "detail": { "type": "string" }
+            }
+          }
+        },
+        "missing": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "failures": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "next_step": { "type": "string", "minLength": 1 }
+      }
+    },
+    "manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bundle_kind", "files", "file_count", "digest", "generated_from"],
+      "properties": {
+        "bundle_kind": {
+          "type": "string",
+          "enum": ["preview", "full"]
+        },
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "role", "bytes", "sha256", "present"],
+            "properties": {
+              "path": { "$ref": "#/$defs/relativePath" },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "handoff_card",
+                  "schema",
+                  "git_patch",
+                  "selected_file",
+                  "transcript",
+                  "other"
+                ]
+              },
+              "bytes": { "type": "integer", "minimum": 0 },
+              "sha256": { "$ref": "#/$defs/sha256Hex" },
+              "present": { "type": "boolean" }
+            }
+          }
+        },
+        "file_count": { "type": "integer", "minimum": 1 },
+        "digest": { "$ref": "#/$defs/sha256Tagged" },
+        "generated_from": { "type": "string", "minLength": 1 },
+        "snapshot_fingerprint": { "$ref": "#/$defs/sha256Tagged" }
+      }
+    },
+    "sourceAndScope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["project", "sources", "selection_summary", "gaps"],
+      "properties": {
+        "project": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["project_key", "display_name", "identity", "source_path_hint"],
+          "properties": {
+            "project_key": { "$ref": "#/$defs/id" },
+            "display_name": { "type": "string", "minLength": 1 },
+            "identity": { "$ref": "#/$defs/projectIdentity" },
+            "source_path_hint": { "type": "string", "minLength": 1 }
+          }
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/source" }
+        },
+        "selection_summary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "selected_session_count",
+            "selected_manual_entry_count",
+            "excluded_count",
+            "note"
+          ],
+          "properties": {
+            "selected_session_count": { "type": "integer", "minimum": 0 },
+            "selected_manual_entry_count": { "type": "integer", "minimum": 0 },
+            "excluded_count": { "type": "integer", "minimum": 0 },
+            "note": { "type": "string" }
+          }
+        },
+        "gaps": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

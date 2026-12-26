@@ -1,0 +1,27 @@
+# 生成物与本地运行产物（可由 tools/ 下的脚本重建，不进入版本库）
+dist/
+sample/
+review/
+.screenshots/
+.trae/
+.trae-html-share-packages/
+.uploads/
+research/evidence/
+AgentTransfer-交互原型.html
+
+# 发布件与压缩包
+*.exe
+*.zip
+# 随包内置的 zstd（Codex .zst rollout 解压后端）
+!tools/zstd/zstd.exe
+
+# Python 缓存与本地环境
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db

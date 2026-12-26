@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agenttransfer.local/schema/bundle.v0.schema.json",
+  "title": "AgentTransfer bundle manifest v0",
+  "description": "`.agenttransfer` ZIP 根部的 manifest.json。清单只描述包内文件，不包含 manifest 自身。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "format_version",
+    "handoff_id",
+    "created_at",
+    "generator",
+    "snapshot_fingerprint",
+    "handoff_sha256",
+    "files",
+    "file_count",
+    "digest",
+    "limits"
+  ],
+  "properties": {
+    "format": { "const": "agenttransfer.bundle" },
+    "format_version": { "const": "v0" },
+    "handoff_id": { "type": "string", "minLength": 1 },
+    "created_at": { "type": "string", "format": "date-time" },
+    "generator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 }
+      }
+    },
+    "snapshot_fingerprint": { "$ref": "#/$defs/sha256Tagged" },
+    "handoff_sha256": { "$ref": "#/$defs/sha256Hex" },
+    "files": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "role", "bytes", "sha256"],
+        "properties": {
+          "path": { "$ref": "#/$defs/relativePath" },
+          "role": {
+            "type": "string",
+            "enum": ["handoff_card", "schema", "git_patch", "selected_file", "manifest", "other"]
+          },
+          "bytes": { "type": "integer", "minimum": 0 },
+          "sha256": { "$ref": "#/$defs/sha256Hex" }
+        }
+      }
+    },
+    "file_count": { "type": "integer", "minimum": 2 },
+    "digest": { "$ref": "#/$defs/sha256Tagged" },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_entries", "max_total_bytes", "max_file_bytes"],
+      "properties": {
+        "max_entries": { "type": "integer", "minimum": 1 },
+        "max_total_bytes": { "type": "integer", "minimum": 1 },
+        "max_file_bytes": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    }
+  },
+  "$defs": {
+    "sha256Hex": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "sha256Tagged": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\).+$"
+    }
+  }
+}
