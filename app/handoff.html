@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>接手卡 · AgentTransfer</title>
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body data-page="handoff">
+  <header class="appbar">
+    <div class="appbar-inner">
+      <a class="brand" href="index.html" style="color:inherit;text-decoration:none">
+        <span class="brand-mark">AT</span>
+        <span>
+          <span class="brand-name">AgentTransfer</span>
+          <span class="brand-sub">项目交接 · Phase 3</span>
+        </span>
+      </a>
+      <nav class="mainnav" aria-label="主要步骤">
+        <a href="index.html">1 会话选择</a>
+        <a class="active" href="handoff.html">2 接手卡</a>
+        <a href="#phase2">3 实际交接</a>
+        <a href="#phase3">4 双路线</a>
+      </nav>
+      <span class="appbar-spacer"></span>
+      <div class="appbar-meta">
+        <span class="badge warn no-dot">样例数据 · illustrative</span>
+        <span class="mono">规则由 A 手工标注</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="page">
+    <div id="sample-banner"></div>
+    <div class="handoff-shell">
+      <nav class="section-nav" aria-label="接手卡目录">
+        <a href="#overview">概览 <span class="n">01</span></a>
+        <a href="#task">当前任务 <span class="n">02</span></a>
+        <a href="#rules">规则与证据 <span class="n">03</span></a>
+        <a href="#evidence">原文定位 <span class="n">04</span></a>
+        <a href="#git">Git 现场 <span class="n">05</span></a>
+        <a href="#dependencies">依赖 <span class="n">06</span></a>
+        <a href="#checks">交付检查 <span class="n">07</span></a>
+        <a href="#phase2">实际交接 <span class="n">08</span></a>
+        <a href="#phase3">双路线证据 <span class="n">09</span></a>
+        <a href="#sources">来源与范围 <span class="n">10</span></a>
+      </nav>
+      <div class="handoff-main" id="handoff-main"></div>
+    </div>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="assets/data.js"></script>
+  <script src="assets/phase2.js"></script>
+  <script src="assets/phase3.js"></script>
+  <script src="assets/handoff.js"></script>
+</body>
+</html>

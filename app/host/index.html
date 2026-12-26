@@ -1,0 +1,1173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="at-token" content="__AT_TOKEN__">
+<title>AgentTransfer · 本地交接与接手</title>
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/host.css">
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div class="brand">
+      <div class="mark">AT</div>
+      <div>
+        <div class="brand-name">AgentTransfer</div>
+        <div class="brand-sub">本地接手应用 · <span id="app-version">0.5.0</span></div>
+      </div>
+    </div>
+
+    <nav class="rail-nav" aria-label="主导航">
+      <button type="button" class="rail-nav-item on" id="btn-home">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/></svg></span>
+        <span>工作台</span>
+      </button>
+      <div class="mode-tabs" id="mode-tabs">
+        <button type="button" data-mode="a" class="rail-nav-item">
+          <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5"/></svg></span>
+          <span>交出项目</span>
+        </button>
+        <button type="button" data-mode="b" class="rail-nav-item">
+          <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg></span>
+          <span>接手项目</span>
+        </button>
+      </div>
+      <a class="rail-nav-item" id="rail-history-link" href="/legacy?page=history" data-host-nav="history">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>
+        <span>交接记录</span>
+      </a>
+      <a class="rail-nav-item" id="rail-sessions-link" href="/legacy?page=sessions" data-host-nav="sessions">
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3v-3H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M7 9h10M7 12.5h6"/></svg></span>
+        <span>会话中心</span>
+      </a>
+      <a class="rail-nav-item" id="rail-memory-link" href="/legacy?page=memory" data-host-nav="memory" hidden>
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 4h9l3 3v13H6z"/><path d="M9 8h3M9 11.5h6M9 15h6"/></svg></span>
+        <span>开发记忆</span>
+      </a>
+      <a class="rail-nav-item" id="rail-settings-link" href="/legacy?page=settings" data-host-nav="settings" hidden>
+        <span class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2M12 18.5v2M4.8 7.5l1.7 1M17.5 15.5l1.7 1M4.8 16.5l1.7-1M17.5 8.5l1.7-1"/></svg></span>
+        <span>设置</span>
+      </a>
+    </nav>
+
+    <div class="rail-section rail-tools">
+      <div class="rail-label">本机工具</div>
+      <div class="detect-list" id="detect-list"><span class="hint">正在探测…</span></div>
+    </div>
+
+    <div class="project" id="rail-project">
+      <div class="project-kicker">当前交接</div>
+      <div class="project-name" id="project-name">尚未选择交接包</div>
+      <div class="project-route" id="project-route">交接包</div>
+      <div class="project-meta mono" id="project-baseline">—</div>
+    </div>
+
+    <nav class="steps" id="b-steps" aria-label="接手步骤">
+      <button class="step active" data-step="open" type="button"><span class="num">1</span><span><b>选择 交接包</b><small>只读检查还原情况</small></span></button>
+      <button class="step" data-step="card" type="button"><span class="num">2</span><span><b>查看交接内容</b><small>任务、规则、证据</small></span></button>
+      <button class="step" data-step="repo" type="button"><span class="num">3</span><span><b>关联代码项目</b><small>检查接手条件与恢复</small></span></button>
+      <button class="step" data-step="continue" type="button"><span class="num">4</span><span><b>继续接手</b><small>实际目录与 TRAE</small></span></button>
+      <button class="step" data-step="accept" type="button"><span class="num">5</span><span><b>验收与记录</b><small>后端实际运行</small></span></button>
+    </nav>
+
+    <nav class="steps" id="a-steps" aria-label="发送步骤" hidden>
+      <button class="step active" data-a-step="send" type="button"><span class="num">1</span><span><b>生成交接包</b><small>选择会话并保存</small></span></button>
+    </nav>
+
+    <div class="rail-foot">
+      <div class="host-state" hidden><span class="pill neutral" id="backend-state">连接中</span></div>
+      <div class="mono" id="rail-sha" hidden></div>
+      <div id="rail-runtime" class="mono" hidden></div>
+      <button class="advanced-link" id="btn-advanced-a" type="button" hidden></button>
+      <div style="display:flex;align-items:center;gap:6px;color:#b7bac8;font-size:11.5px;padding:2px 1px"><span style="width:6px;height:6px;border-radius:50%;background:#73dabb;display:inline-block;flex:0 0 6px"></span>本地运行 · 不上传数据</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="crumbs"><span>AgentTransfer</span><span class="sep">›</span><span id="crumb">工作台</span></div>
+      <div class="top-actions">
+        <button class="btn ghost" id="btn-home-top" type="button" hidden>← 返回选择</button>
+        <span class="pill neutral" id="status-pill">待打开</span>
+        <details class="about" id="host-banner">
+          <summary>这是什么？</summary>
+          <div class="about-body">
+            <b>本地桌面宿主。</b>选择 交接包 或交接包，只读查看身份、还原情况和缺失项，再按需接上 Agent。所有结论由本机后端给出，包里的命令不会被执行。
+          </div>
+        </details>
+        <button class="btn ghost" id="btn-exit" type="button" hidden></button>
+      </div>
+    </header>
+
+    <div class="banner bad" id="offline" hidden>
+      <b>没有连接到本地后端。</b> 请关闭本页，双击包内 <code>启动接手.cmd</code> 重新打开应用。
+    </div>
+
+    <div class="busy" id="busy" hidden><div class="busy-box"><span class="spinner"></span><b id="busy-text">后端处理中…</b></div></div>
+
+    <!-- landing / workbench -->
+    <section class="panel active" id="panel-choose">
+      <div class="landing workbench">
+        <div class="workbench-head">
+          <h1>工作台</h1>
+          <p class="landing-sub">把开发进度交给另一位同伴，或从上次停下的地方继续。</p>
+        </div>
+        <div class="choice-grid">
+          <button class="choice-card give" id="btn-choose-give" type="button">
+            <span class="choice-copy">
+              <span class="choice-title">交出项目</span>
+              <span class="choice-text">选择项目与会话，生成交接包。</span>
+              <span class="choice-action">选择会话 →</span>
+            </span>
+            <span class="choice-art give" aria-hidden="true"></span>
+          </button>
+          <button class="choice-card receive" id="btn-choose-receive" type="button">
+            <span class="choice-copy">
+              <span class="choice-title">接手项目</span>
+              <span class="choice-text">导入交接包，继续之前的开发。</span>
+              <span class="choice-action">打开交接包 →</span>
+            </span>
+            <span class="choice-art receive" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="recent-block" id="recent-block">
+          <div class="section-row">
+            <h2>最近交接</h2>
+            <a class="link-btn" id="link-home-history" href="/legacy?page=history" data-host-nav="history">全部记录 →</a>
+          </div>
+          <div class="recent-empty" id="recent-list"><span class="hint">还没有交接记录。完成一次交出或接手后，这里会显示真实记录。</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- B: open -->
+    <section class="panel" id="panel-open">
+      <div class="card" id="detach-card">
+        <div class="card-head">
+          <span></span>
+          <span class="pill neutral" id="detach-pill">未开始</span>
+        </div>
+        <div class="warn-line" id="detach-interrupted" hidden></div>
+
+        <div class="give-grid">
+          <div class="give-left">
+            <div class="source-tabs" id="detach-sources">
+              <button type="button" data-source="claude" class="on">Claude Code</button>
+              <button type="button" data-source="codex">Codex</button>
+              <button type="button" data-source="trae">TRAE</button>
+              <div class="source-more" id="detach-other-sources">
+                <button type="button" data-source="paste">粘贴对话文本</button>
+              </div>
+            </div>
+            <div class="source-note" hidden></div>
+
+        <div id="detach-claude">
+          <div class="source-line" id="claude-detect-line" hidden></div>
+          <div class="form-grid">
+            <div class="path-extra" id="claude-home-wrap" hidden>
+              <label>Claude home（只读）
+                <span class="input-row"><input id="detach-claude-home" type="text" placeholder="默认 ~/.claude；只读探测" autocomplete="off" spellcheck="false"><button class="btn ghost" id="btn-pick-claude-home" type="button">选择目录</button></span>
+              </label>
+            </div>
+          </div>
+          <div class="table-wrap"><table class="table" id="detach-claude-table"></table></div>
+          <div class="warn-line" id="detach-claude-note" hidden></div>
+        </div>
+
+        <div id="detach-codex" hidden>
+          <div class="source-toolbar">
+            <div class="source-line" id="codex-detect-line" hidden></div>
+            <div class="source-toolbar-actions">
+              <div class="filter-badge" id="detach-filter-badge" hidden></div>
+              <button class="btn ghost small" id="btn-refresh-codex" type="button">刷新</button>
+            </div>
+          </div>
+          <input id="detach-codex-status" type="hidden" value="">
+          <div class="path-extra" id="codex-home-wrap" hidden>
+            <label>Codex home（只读）
+              <span class="input-row"><input id="detach-codex-home" type="text" placeholder="默认 ~/.codex；只读探测" autocomplete="off" spellcheck="false"><button class="btn ghost" id="btn-pick-codex-home" type="button">选择目录</button></span>
+            </label>
+          </div>
+          <div class="table-wrap"><table class="table" id="detach-codex-table"></table></div>
+          <div class="warn-line" id="detach-codex-note" hidden></div>
+        </div>
+
+        <div id="detach-trae" hidden>
+          <div class="trae-mode-tabs" id="detach-trae-modes" role="tablist" aria-label="TRAE 交出方式" hidden>
+            <button type="button" data-trae-mode="collected" class="on" role="tab">已采集会话</button>
+          </div>
+          <div class="source-note" id="detach-trae-mode-note" hidden></div>
+
+          <div id="detach-trae-collected">
+            <div class="trae-status-card" id="trae-status-card">
+              <div class="trae-status-grid">
+                <div class="trae-status-cell">
+                  <span class="k">自动采集状态 <span class="help-tip" title="TRAE 自动采集：记录授权后产生的用户输入和 AI 回复，无法补录此前未采集的历史对话。">?</span></span>
+                  <b class="pill neutral" id="trae-hooks-pill">检测中…</b>
+                </div>
+                <div class="trae-status-cell">
+                  <span class="k">已采集会话</span>
+                  <b id="trae-stat-sessions">—</b>
+                </div>
+                <div class="trae-status-cell">
+                  <span class="k">用户消息 / 助手回复</span>
+                  <b id="trae-stat-messages">—</b>
+                </div>
+                <div class="trae-status-cell">
+                  <span class="k">未完成轮次</span>
+                  <b id="trae-stat-incomplete">—</b>
+                </div>
+                <div class="trae-status-cell">
+                  <span class="k">项目归属核验</span>
+                  <b class="pill neutral" id="trae-attr-pill">未选择项目</b>
+                </div>
+              </div>
+              <div class="trae-limits" id="trae-limits-list" hidden></div>
+              <div class="inline-actions trae-status-actions">
+                <button class="btn ghost" id="btn-refresh-trae" type="button">刷新采集状态</button>
+                <span class="hint" id="trae-last-event" hidden></span>
+              </div>
+            </div>
+
+            <div class="trae-empty" id="trae-empty-guide" hidden>
+              <b>还没有可交出的已采集会话</b>
+              <p class="hint" id="trae-empty-reason">先打开首次连接引导完成 TRAE 会话自动采集，完成一次对话后再回来刷新。</p>
+              <div class="inline-actions">
+                <button class="btn primary" id="btn-trae-empty-connect" type="button">首次连接自动采集</button>
+              </div>
+            </div>
+
+            <div class="table-wrap" id="detach-trae-table-wrap"><table class="table" id="detach-trae-table"></table></div>
+            <div class="warn-line" id="detach-trae-collected-note" hidden></div>
+          </div>
+
+          <div class="form-grid" id="detach-trae-fields" hidden aria-hidden="true">
+            <input id="detach-trae-repo" type="hidden" value="">
+            <button id="btn-pick-detach-trae-repo" type="button" hidden></button>
+            <input id="detach-trae-handoff" type="hidden" value="">
+            <button id="btn-pick-detach-trae-handoff" type="button" hidden></button>
+          </div>
+          <div class="warn-line" id="detach-trae-note" hidden></div>
+
+          <div class="trae-hook-guide" id="detach-trae-hook-guide">
+            <div class="trae-hook-head">
+              <b>TRAE 自动采集怎么做？</b>
+              <span class="pill info">首次使用指南</span>
+            </div>
+            <ol class="trae-hook-steps">
+              <li>先在 TRAE 中打开项目，在「设置 → Hooks → 项目」里信任并启用项目自动采集（Hooks 为 TRAE 菜单里的名称）。</li>
+              <li>打开首次连接引导，选择项目 → 预览 → 确认接入；只新增 AgentTransfer 管理条目并自动备份原配置。</li>
+              <li>回到 TRAE 正常对话，内容会记录到自动采集中；之后回到本页选择已采集会话生成交接包。</li>
+            </ol>
+            <div class="inline-actions">
+              <button class="btn ghost" id="btn-open-trae-hooks-guide" type="button">打开 TRAE 首次连接引导</button>
+              <span class="hint" hidden></span>
+            </div>
+          </div>
+        </div>
+
+        <div id="detach-paste" hidden>
+          <label>粘贴的会话文本
+            <textarea id="detach-paste-text" class="paste-text" placeholder="读不到本机会话时的兜底：在对话中全选复制后粘贴到这里；也可点“读取剪贴板”。内容会标记为未核验。" spellcheck="false"></textarea>
+          </label>
+          <div class="inline-actions">
+            <button class="btn ghost" id="btn-read-clipboard" type="button">读取剪贴板</button>
+            <button class="btn ghost" id="btn-clear-paste" type="button">清空</button>
+            <span class="hint" id="detach-paste-count">0 字符</span>
+          </div>
+          <div class="warn-line" id="detach-paste-note">这段对话来自手动粘贴，只按显式角色前缀（用户：/助手：/User:/Assistant: 等）识别；角色、时间与项目归属尚未核验。</div>
+        </div>
+
+        </div>
+          <aside class="give-side">
+            <div class="give-side-head">
+              <h2>交出内容</h2>
+              <span class="pill neutral" id="give-selected-pill">已选 0 项</span>
+            </div>
+            <div class="give-project-title" id="give-project-title">尚未选择会话</div>
+            <div class="give-stats" id="give-stats"><span>在左侧选择要交出的会话</span></div>
+            <div class="selection-line" id="detach-selection-line" hidden></div>
+
+            <div class="give-flow">
+              <div class="give-field" id="detach-repo-block">
+                <label id="detach-repo-label"><span class="label-title"><span id="detach-repo-title">关联代码项目（可选）</span><span class="help-tip" id="detach-repo-tip" title="选择这些对话对应的本地 Git 项目。勾选“保存当前代码修改”后，会把已暂存、未暂存及可捕获的新增文件一起带入交接包。">?</span></span>
+                  <span class="input-row"><input id="detach-repo" type="text" placeholder="选择这些对话对应的本地项目目录" autocomplete="off" spellcheck="false"><button class="btn ghost" id="btn-pick-detach-repo" type="button">选择项目</button></span>
+                </label>
+                <div class="hint" id="detach-repo-help" hidden></div>
+              </div>
+
+              <div class="give-field" id="detach-capture-git-block">
+                <label class="check-line" id="detach-capture-git-label"><input id="detach-capture-git" type="checkbox" checked><span class="label-title">保存当前代码修改<span class="help-tip" title="会把已暂存、未暂存及可捕获的新增文件一起带入交接包，即使尚未提交；前提是先关联代码项目。">?</span></span></label>
+                <div class="hint give-field-hint" hidden>将已暂存、未暂存及可捕获的新增文件一起带走，即使尚未提交。</div>
+                <div class="hint give-field-hint" id="detach-capture-git-lock" hidden>先选择项目后可用。</div>
+              </div>
+              <div class="hint give-field-hint" id="detach-trae-snapshot-hint" hidden></div>
+
+              <div class="give-field" id="detach-out-wrap">
+                <label><span class="label-title">保存位置<span class="help-tip" title="请选择一个新文件夹或空文件夹作为保存位置；默认已填入建议位置，也可以修改，不会覆盖已有文件。">?</span></span>
+                  <span class="input-row"><input id="detach-out" type="text" placeholder="选择一个新文件夹或空文件夹" autocomplete="off" spellcheck="false"><button class="btn ghost" id="btn-pick-detach-out" type="button">选择位置</button></span>
+                </label>
+                <div class="hint" id="detach-out-help" hidden></div>
+                <div class="source-line" id="detach-out-line" hidden></div>
+              </div>
+
+              <details class="give-options" id="detach-advanced">
+                <summary>高级设置</summary>
+                <div class="give-field" id="detach-handoff-label">
+                  <label>补充已有交接材料（可选）
+                    <span class="input-row"><input id="detach-handoff" type="text" placeholder="旧版交接文件（可选）" autocomplete="off" spellcheck="false"><button class="btn ghost" id="btn-pick-detach-handoff" type="button">选择文件</button></span>
+                  </label>
+                  <div class="hint">如果你已有项目交接说明、任务或规则文件，可以一并加入交接包。</div>
+                  <div class="hint">支持旧版交接文件或包含交接材料的文件夹；选择文件时会按格式校验。</div>
+                </div>
+                <div class="adv-group" id="adv-claude-tech" data-adv-source="claude" hidden>
+                  <details class="fold-card" id="detach-claude-tech">
+                    <summary>技术信息与来源边界</summary>
+                    <label>CLI 探测结果
+                      <span class="input-row"><input id="detach-claude-cli" type="text" readonly><button class="btn ghost" id="btn-refresh-claude" type="button">刷新会话</button></span>
+                    </label>
+                    <div class="note-line info" id="detach-claude-limitations"></div>
+                  </details>
+                </div>
+                <div class="adv-group" id="adv-codex-filter" data-adv-source="codex" hidden>
+                  <div class="session-filter" id="codex-session-filter" hidden>
+                    <span class="hint" id="codex-session-summary"></span>
+                    <label class="session-toggle"><input id="codex-show-hidden" type="checkbox">显示后台 / 子代理 / 归档记录</label>
+                  </div>
+                </div>
+                <div class="adv-group" id="adv-codex-zstd" data-adv-source="codex" hidden>
+                  <div class="path-extra" id="zstd-manual-wrap" hidden>
+                    <label>压缩组件手动路径
+                      <span class="input-row"><input id="detach-zstd" type="text" placeholder="默认使用内置压缩组件；仅在需要时指定外部文件" autocomplete="off" spellcheck="false"><button class="btn ghost" id="btn-pick-detach-zstd" type="button">选择压缩组件</button></span>
+                    </label>
+                    <label>压缩组件状态
+                      <span class="input-row"><input id="detach-zstd-status" type="text" readonly></span>
+                    </label>
+                  </div>
+                  <div class="note-line info" id="detach-zstd-note" hidden></div>
+                </div>
+                <div class="adv-group" id="adv-codex-tech" data-adv-source="codex" hidden>
+                  <details class="fold-card" id="detach-codex-info">
+                    <summary>来源说明（只读边界）</summary>
+                    <div class="note-line info" id="detach-codex-limitations"></div>
+                  </details>
+                </div>
+                <div class="adv-group" id="adv-trae-tech" data-adv-source="trae" hidden>
+                  <details class="fold-card" id="detach-trae-tech">
+                    <summary>技术信息与来源边界</summary>
+                    <div class="kv-grid">
+                      <div class="kv"><span>采集记录位置</span><b class="mono trae-db-path" id="trae-stat-db">—</b></div>
+                    </div>
+                    <div class="note-line info" id="detach-trae-collected-limitations"></div>
+                  </details>
+                </div>
+              </details>
+            </div>
+
+            <div class="inline-actions give-actions">
+              <button class="btn primary" id="btn-detach-start" type="button">生成交接包</button>
+            </div>
+            <div class="hint" id="detach-hint" hidden></div>
+            <div class="warn-line" id="detach-error" hidden></div>
+          </aside>
+        </div>
+
+        <div id="detach-run" hidden>
+          <h3 style="margin:16px 0 8px">阶段时间线</h3>
+          <div class="detach-timeline" id="detach-timeline"></div>
+          <div class="hint" id="detach-run-hint"></div>
+        </div>
+
+        <div id="detach-result" hidden>
+          <h3 style="margin:16px 0 8px">交接包</h3>
+          <p class="hint" id="detach-result-summary"></p>
+          <div class="kv-grid" id="detach-result-facts"></div>
+          <div class="warn-line" id="detach-result-meaning" hidden></div>
+          <div class="warn-line" id="detach-result-warnings" hidden></div>
+          <details id="detach-result-technical" style="margin-top:12px">
+            <summary style="cursor:pointer">技术详情</summary>
+            <div class="kv-grid" id="detach-result-technical-facts" style="margin-top:8px"></div>
+          </details>
+          <div class="inline-actions" id="detach-retry-actions" hidden>
+            <button class="btn ghost" id="btn-detach-retry" type="button">重试</button>
+          </div>
+          <div id="detach-drafts" hidden>
+            <div class="draft-head">
+              <h3 style="margin:14px 0 6px">开发记忆草稿</h3>
+              <span class="pill warn">仅草稿 · 未确认</span>
+            </div>
+            <div class="draft-banner" id="detach-drafts-banner"></div>
+            <div class="hint" id="detach-drafts-skipped" hidden></div>
+            <details id="detach-drafts-details" class="fold-card">
+              <summary>查看详情</summary>
+              <div class="hint" id="detach-drafts-summary"></div>
+              <div class="hint">草稿是候选，不会自动写入任务/决策，也不会进入正式开发记忆。没有证据或置信度低的条目请人工核对。读取过程只读，不会修改原始会话记录。</div>
+              <div id="detach-drafts-items"></div>
+              <div class="warn-line" id="detach-drafts-limitations" hidden></div>
+              <div class="inline-actions">
+                <button class="btn ghost" id="btn-drafts-md" type="button">导出选中草稿（Markdown）</button>
+                <button class="btn ghost" id="btn-drafts-json" type="button">导出选中草稿（JSON）</button>
+              </div>
+              <div class="hint">导出物只是草稿，不是合法交接包，也不代表已完成验收。</div>
+            </details>
+          </div>
+          <div class="inline-actions">
+            <button class="btn primary" id="btn-detach-continue" type="button">检查并接手</button>
+            <button class="btn ghost" id="btn-detach-open" type="button">打开交接包目录</button>
+            <button class="btn ghost" id="btn-detach-copy" type="button">复制路径</button>
+            <button class="btn ghost" id="btn-detach-cleanup" type="button">清理临时目录</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="passport-flow">
+        <div class="flow-stepper" id="passport-flow-steps" aria-label="接手流程">
+          <div class="flow-step on" data-flow-step="import"><span class="n">1</span><span>导入交接包</span></div>
+          <div class="flow-line"></div>
+          <div class="flow-step" data-flow-step="config"><span class="n">2</span><span>配置接手</span></div>
+          <div class="flow-line"></div>
+          <div class="flow-step" data-flow-step="result"><span class="n">3</span><span>完成</span></div>
+        </div>
+
+        <div class="flow-view active" id="passport-step-import">
+          <div class="panel-head flow-head">
+            <div>
+              <h1 id="passport-flow-title">导入交接包</h1>
+              <p class="hint" hidden></p>
+            </div>
+            <div class="expect">
+              <div class="expect-label">本次选择</div>
+              <div class="mono" id="open-sha">尚未选择</div>
+              <div class="expect-sub" id="open-sub">交接包</div>
+            </div>
+          </div>
+
+          <div class="card passport-drop-card" id="passport-card">
+            <span class="pill neutral passport-pill" id="passport-pill">未选择</span>
+            <div class="passport-drop-art" aria-hidden="true">
+              <svg viewBox="0 0 64 64"><rect x="12" y="8" width="40" height="48" rx="8"/><path d="M22 24h20M22 33h20M22 42h12"/></svg>
+            </div>
+            <div class="drop-title">选择要接手的交接包</div>
+            <div class="drop-sub">只读校验，不修改原项目和原会话。</div>
+            <div class="passport-pick-actions">
+              <button class="btn primary" id="btn-pick-passport" type="button">选择交接包文件夹</button>
+              <a class="btn ghost" id="link-receive-portable" data-host-console="receive" data-host-anchor="portable-import-section" href="/legacy?page=advanced&view=receive">导入便携包文件</a>
+            </div>
+            <div class="path-line" id="passport-path-line" hidden>
+              <span class="k">交接包</span><code id="passport-path"></code>
+            </div>
+            <div class="warn-line" id="passport-error" hidden></div>
+            <div class="import-resume" id="passport-resume-row" hidden>
+              <button class="btn ghost" id="btn-passport-resume" type="button">继续配置已选交接包 →</button>
+            </div>
+          </div>
+
+          <div class="import-foot">
+            <details class="about import-about">
+              <summary>交接包里面有什么？</summary>
+              <div class="about-body">交接包 包含身份、对话历史、任务与规则、证据和缺失清单；接手前你可以先只读查看还原情况与缺失项，再选择本机真实项目继续。</div>
+            </details>
+            <div class="import-demo">
+              <span class="hint">没有现成的包？</span>
+              <button class="btn ghost demo-btn" id="btn-demo" type="button">载入示例交接包</button>
+            </div>
+          </div>
+          <div class="warn-line" id="demo-error" hidden></div>
+        </div>
+
+        <div class="flow-view" id="passport-step-config" hidden>
+          <div class="panel-head flow-head">
+            <div>
+              <h1>配置接手</h1>
+              <p>确认只读检查结果，选择接手工具和保存位置。</p>
+            </div>
+            <div class="head-actions"><span class="pill ok">交接包已验证</span></div>
+          </div>
+
+          <div class="card inspect-card config-block" id="passport-inspect-card" hidden>
+            <div class="config-block-head">
+              <div>
+                <div class="kicker">① 检查摘要与核心指标</div>
+                <h2>只读检查摘要</h2>
+              </div>
+              <span class="pill neutral" id="passport-pill-state">—</span>
+            </div>
+            <div class="inspect-metrics" id="passport-metrics"></div>
+            <p class="hint" id="passport-plain-summary" hidden></p>
+            <div class="kv-grid" id="passport-facts" hidden></div>
+            <details class="fold-card" id="passport-rules-fold" hidden>
+              <summary id="passport-rules-summary">已提取的规则与决策</summary>
+              <div class="derived-rules" id="passport-derived-rules"></div>
+            </details>
+            <details class="fold-card" id="passport-fidelity-fold">
+              <summary>各项还原情况</summary>
+              <div class="kv-grid" id="passport-fidelity"></div>
+              <div class="warn-line" id="passport-missing" hidden></div>
+            </details>
+            <details class="fold-card" id="passport-technical" style="margin-top:10px">
+              <summary style="cursor:pointer">技术详情（原始字段与代码）</summary>
+              <div class="kv-grid" id="passport-technical-facts"></div>
+              <div class="warn-line" id="passport-technical-missing"></div>
+            </details>
+            <div class="inline-actions">
+              <button class="btn ghost" id="btn-passport-refresh" type="button">重新只读检查</button>
+            </div>
+          </div>
+
+          <div id="passport-attach-card" hidden>
+            <div class="card config-block" id="passport-tool-card">
+            <div class="config-block-head">
+              <div>
+                <div class="kicker">② 目标工具</div>
+                <h2>选择接手工具与保存位置</h2>
+              </div>
+              <span class="pill neutral" id="passport-attach-pill">未接上</span>
+            </div>
+            <p class="hint" hidden></p>
+
+            <div class="target-row" id="passport-tool-section">
+              <div class="source-summary" id="passport-source-summary">
+                <div class="kicker">来源会话</div>
+                <div class="source-summary-title" id="passport-source-title">已选 交接包</div>
+                <button class="link-btn" id="btn-passport-full-title" type="button" hidden>展开全文</button>
+                <div class="hint" id="passport-source-meta" hidden></div>
+              </div>
+              <div class="target-block">
+                <div class="target-block-head">
+                  <span class="kicker">选择接手工具 <span class="help-tip" title="TRAE、Claude Code、Codex 三端接手只支持关联包含项目源码的真实项目；仅导出材料会输出交接文件。">?</span></span>
+                </div>
+                <div class="target-grid" id="passport-target-cards" role="radiogroup" aria-label="选择接手工具">
+                  <button type="button" class="target-card on" data-target="trae_workspace" role="radio" aria-checked="true">
+                    <span class="target-ico trae">T</span><span class="target-name">TRAE 工作区</span><span class="target-radio" aria-hidden="true"></span>
+                  </button>
+                  <button type="button" class="target-card" data-target="claude_workspace" role="radio" aria-checked="false">
+                    <span class="target-ico claude">C</span><span class="target-name">Claude Code</span><span class="target-radio" aria-hidden="true"></span>
+                  </button>
+                  <button type="button" class="target-card" data-target="codex_thread" role="radio" aria-checked="false">
+                    <span class="target-ico codex">X</span><span class="target-name">Codex 新线程</span><span class="target-radio" aria-hidden="true"></span>
+                  </button>
+                  <button type="button" class="target-card" data-target="generic" role="radio" aria-checked="false">
+                    <span class="target-ico generic">↧</span><span class="target-name">仅导出材料</span><span class="target-radio" aria-hidden="true"></span>
+                  </button>
+                </div>
+                <select id="passport-target" class="visually-hidden-select" tabindex="-1" aria-hidden="true">
+                  <option value="trae_workspace" selected>TRAE 工作区（真实项目：规则 + 历史检索连接 + 接手提示入口）</option>
+                  <option value="claude_workspace">Claude Code 工作区（真实项目：CLAUDE.md + MCP）</option>
+                  <option value="codex_thread">Codex 新线程（实验性：真实项目目录 + 注入历史）</option>
+                  <option value="generic">仅导出交接材料（写文件，不打开 Agent）</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-grid config-fields">
+              <label id="passport-repo-label" hidden><span id="passport-repo-title">项目目录（必选） <span class="help-tip" title="三端接手需要指向包含项目源码的真实项目目录；优先使用 Git 仓库，无 Git 时复制完整源码到独立工作区。">?</span></span>
+                <span class="input-row"><input id="passport-repo" type="text" placeholder="选择真实项目目录（优先 Git 仓库）" autocomplete="off" spellcheck="false"><button class="btn ghost" id="btn-pick-passport-repo" type="button">选择目录</button></span>
+              </label>
+              <label id="passport-root-label" hidden><span>独立工作区根目录 <span class="help-tip" title="独立工作区会建在项目目录之外，恢复过程不修改原项目的 HEAD 和工作区。">?</span></span>
+                <span class="input-row"><input id="passport-root" type="text" placeholder="默认在项目旁建 agentpassport-workspaces" autocomplete="off" spellcheck="false"><button class="btn ghost" id="btn-pick-passport-root" type="button">选择目录</button></span>
+              </label>
+              <label id="passport-out-label"><span id="passport-out-title">输出目录（必须为空） <span class="help-tip" title="仅用于写出交接材料和工作区副本，不会修改原项目和原会话。">?</span></span>
+                <span class="input-row"><input id="passport-out" type="text" placeholder="选择空的输出目录" autocomplete="off" spellcheck="false"><button class="btn ghost" id="btn-pick-passport-out" type="button">选择目录</button></span>
+              </label>
+            </div>
+            <label class="check-line" id="passport-open-line" hidden><input id="passport-open" type="checkbox" checked>恢复后自动用 TRAE 打开工作区 <span class="help-tip" title="只打开工作区，不创建或接管 TRAE 原生聊天会话。">?</span></label>
+            <label class="check-line" id="passport-arm-hooks-line" hidden><input id="passport-arm-hooks" type="checkbox" checked>为 TRAE 预备一次性接手提示 <span class="help-tip" title="需在 TRAE 中信任并启用会话自动采集；新会话首次触发时自动带入接手内容。">?</span></label>
+            <div class="hint" id="passport-target-note" hidden></div>
+            </div>
+
+            <div class="card config-block context-plan-panel" id="passport-context-plan-panel">
+              <div class="config-block-head">
+                <div>
+                  <div class="kicker">③ 上下文预算与恢复目录</div>
+                  <h2>新会话初始内容</h2>
+                </div>
+                <span class="pill info">可选 · 先预览再接手</span>
+              </div>
+              <p class="step-sub">默认本地筛选与 8,000 tokens 预算，可按需调整。</p>
+
+              <div class="form-grid context-grid">
+                <label><span class="label-title">历史筛选方式<span class="help-tip" title="本地自动筛选：在本机选择重要的历史原文，无需联网。AI 辅助筛选：使用你配置的模型帮助挑选重要原文，需要授权发送部分候选内容。">?</span></span>
+                  <select id="passport-context-mode">
+                    <option value="basic">本地自动筛选（不联网）</option>
+                    <option value="smart">AI 辅助筛选（调用你指定的模型，仅选择原文编号，需授权）</option>
+                  </select>
+                </label>
+                <label><span class="label-title">初始内容长度限制<span class="help-tip" title="限制新会话首次加载的内容，降低上下文超限的风险。其余已归档内容仍可按需查询。">?</span></span>
+                  <select id="passport-budget-preset">
+                    <option value="4000">4,000 tokens（精简）</option>
+                    <option value="8000" selected>8,000 tokens（默认）</option>
+                    <option value="custom">自定义</option>
+                  </select>
+                  <input id="passport-context-budget" type="number" min="1" placeholder="自定义长度限制（tokens）" hidden>
+                </label>
+              </div>
+              <div class="hint" id="passport-context-budget-note" hidden></div>
+
+              <details class="fold-card" id="passport-advanced-settings" style="margin-top:10px">
+                <summary>高级设置（模型选择、AI 辅助筛选、API Key）</summary>
+              <div class="model-choice" id="passport-model-choice">
+                <div class="model-choice-head">
+                  <div>
+                    <span class="kicker">模型选择</span>
+                    <b>先选模型提供方，再选目标模型名</b>
+                  </div>
+                  <span class="pill info">仅标记是否同模型，不调用</span>
+                </div>
+                <div class="form-grid context-grid">
+                  <label>1. 模型提供方（可选）
+                    <select id="passport-target-provider">
+                      <option value="">不指定</option>
+                    </select>
+                  </label>
+                  <label>2. 目标模型名（可选）
+                    <select id="passport-target-model">
+                      <option value="">不指定</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="hint" id="passport-target-model-note" hidden></div>
+              </div>
+
+              <div id="passport-model-fields" hidden>
+                <div class="smart-model-box">
+                  <div class="model-choice-head">
+                    <div>
+                      <span class="kicker">AI 辅助筛选模型</span>
+                      <b>先选提供方，再选模型名（自动填入下面的调用名）</b>
+                    </div>
+                    <span class="pill neutral">需要外发授权</span>
+                  </div>
+                  <div class="form-grid context-grid">
+                    <label>AI 辅助筛选：模型提供方
+                      <select id="passport-smart-provider">
+                        <option value="">自定义 / 不指定</option>
+                      </select>
+                    </label>
+                    <label>AI 辅助筛选：模型名
+                      <select id="passport-smart-model" disabled>
+                        <option value="">自定义 / 不指定</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+                <div class="form-grid context-grid">
+                  <label>AI 辅助筛选：模型 Base URL <input id="passport-model-base-url" type="text" placeholder="https://.../v1" autocomplete="off"></label>
+                  <label>AI 辅助筛选：调用模型名（可手动修改） <input id="passport-model-name" type="text" placeholder="模型调用 ID" autocomplete="off"></label>
+                  <label>API Key（仅本次运行或系统凭据） <input id="passport-model-key" type="password" autocomplete="off"></label>
+                </div>
+                <label class="check-line" id="passport-smart-consent-line" hidden>
+                  <input id="passport-smart-consent" type="checkbox">已确认外发范围：仅向上述接收方发送隐藏敏感信息后的候选文本、临时 ID、局部顺序与角色（不含锁定项、排除项、工具日志、密钥、本机绝对路径）
+                </label>
+              </div>
+              </details>
+
+              <div class="inline-actions" style="margin-top:10px">
+                <button class="btn ghost" id="btn-passport-context-preview" type="button">预览新会话加载内容</button>
+                <button class="btn ghost" id="btn-passport-context-analyze" type="button">查看历史记录统计</button>
+              </div>
+              <div class="hint" id="passport-context-preview-result" hidden></div>
+
+              <details class="fold-card" id="passport-context-advanced" style="margin-top:10px">
+                <summary>高级：自定义保留内容</summary>
+                <div class="form-grid context-grid">
+                  <label>必须保留的消息编号（逗号分隔）
+                    <input id="passport-pinned-ids" type="text" placeholder="如 codex:s1:T-0010#s0" autocomplete="off">
+                  </label>
+                  <label>仅归档的消息编号（逗号分隔）
+                    <input id="passport-excluded-ids" type="text" placeholder="这些消息不进入新会话初始内容" autocomplete="off">
+                  </label>
+                </div>
+                <div class="hint">锁定消息必定带入；仅归档消息不会带入新对话，但仍保留在历史材料中。</div>
+              </details>
+
+              <div class="hint" style="margin-top:8px" hidden></div>
+
+            <div class="destination-preview" id="passport-destination-preview" hidden>
+              <b>将创建到哪里</b>
+              <div id="passport-destination-preview-text" class="hint"></div>
+            </div>
+            <div class="attach-actions">
+              <button class="btn ghost" id="btn-passport-back" type="button">上一步</button>
+              <button class="btn primary" id="btn-passport-attach" type="button">生成 TRAE 工作区</button>
+              <span class="hint" id="passport-attach-hint" hidden></span>
+            </div>
+            <div class="warn-line" id="passport-attach-error" hidden></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flow-view" id="passport-step-result" hidden>
+          <div class="card result-card" id="passport-result-card" hidden>
+            <span class="pill info result-pill" id="passport-result-pill">—</span>
+            <div class="result-hero">
+              <div class="result-check" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 7"/></svg>
+              </div>
+              <h2 id="passport-result-hero-title">接手工作区已就绪</h2>
+              <p class="hint" id="passport-result-hero-sub">在 TRAE 中打开工作区，新建会话即可继续开发。</p>
+            </div>
+            <div class="destination-box" id="passport-destination-box" hidden>
+              <div class="destination-title" id="passport-destination-title"></div>
+              <div class="destination-detail" id="passport-destination-detail"></div>
+              <div class="result-summary" id="passport-result-summary"></div>
+              <div class="inline-actions destination-actions" id="passport-destination-actions">
+                <button class="btn ghost" id="btn-open-trae-workspace" type="button" hidden>在 TRAE 中打开工作区</button>
+                <button class="btn primary" id="btn-open-attach-folder" type="button">打开文件夹</button>
+                <button class="btn ghost" id="btn-copy-attach-path" type="button">复制路径</button>
+                <button class="btn ghost" id="btn-copy-codex-id" type="button" hidden>复制会话编号</button>
+                <button class="btn ghost" id="btn-copy-codex-cmd" type="button" hidden>复制打开命令</button>
+                <button class="btn ghost" id="btn-open-codex-thread" type="button" hidden>在 Codex 桌面端打开</button>
+              </div>
+              <div class="hint" id="passport-destination-hint"></div>
+            </div>
+            <div class="inline-actions result-links">
+              <button class="btn ghost" id="btn-open-passport-detail" type="button">接手详情</button>
+              <button class="btn ghost" id="btn-open-passport-history" type="button">搜索历史原文</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- B: card -->
+    <section class="panel" id="panel-card">
+      <div class="panel-head">
+        <div>
+          <h1>真实接手卡</h1>
+          <p>任务、规则、证据和 Git 现场全部来自本次选中的包。规则可以查看原文；旧规则和已放弃方案不会重新生效。</p>
+        </div>
+        <div class="head-actions">
+          <span class="pill neutral" id="card-source">未打开</span>
+        </div>
+      </div>
+      <div class="empty" id="card-empty">先打开一个有效交接包。</div>
+      <div id="card-body" hidden>
+        <div class="grid2">
+          <div class="card task-card" id="task-card"></div>
+          <div class="card" id="git-card"></div>
+        </div>
+        <div class="card rules-card">
+          <div class="card-head">
+            <h2>规则与证据 <span class="count" id="rule-count"></span></h2>
+            <div class="rule-filter" id="rule-filter"></div>
+          </div>
+          <div class="rules-layout">
+            <div class="rule-list" id="rule-list"></div>
+            <div class="evidence-pane" id="evidence-pane"><div class="empty">选择左侧规则查看证据原文。</div></div>
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="card" id="source-card"></div>
+          <div class="card" id="frozen-card"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- B: repo -->
+    <section class="panel" id="panel-repo">
+      <div class="panel-head">
+        <div>
+          <h1>选择接手的代码项目</h1>
+          <p>先检查接手条件。系统会区分「现场一致」「可在独立工作区恢复」「已有接手进度」「缺少基线或选错项目」；只有你确认后才会写入。</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="form-grid">
+          <label>接手的代码项目（本地已有 Git 项目）
+            <span class="input-row"><input id="repo-path" type="text" placeholder="选择或粘贴代码项目所在目录" autocomplete="off" spellcheck="false"><button class="btn ghost" id="btn-pick-repo" type="button">选择目录</button></span>
+          </label>
+          <div class="path-extra" id="root-path-wrap" hidden>
+            <label>独立工作区根目录（代码项目外）
+              <span class="input-row"><input id="root-path" type="text" placeholder="默认在代码项目旁建 agenttransfer-workspaces" autocomplete="off" spellcheck="false"><button class="btn ghost" id="btn-pick-root" type="button">选择目录</button></span>
+            </label>
+          </div>
+        </div>
+        <div class="inline-actions">
+          <button class="link-btn" id="btn-toggle-root" type="button">改独立工作区位置</button>
+          <span class="hint">默认：代码项目同级 agenttransfer-workspaces</span>
+          <span class="help-tip" title="独立工作区：在单独的目录中恢复开发进度，降低影响原项目的风险。">?</span>
+        </div>
+        <div class="inline-actions">
+          <button class="btn primary" id="btn-plan" type="button" disabled>检查接手条件</button>
+          <span class="hint" id="plan-hint">先打开交接包并选择代码项目。</span>
+        </div>
+        <div class="warn-line" id="repo-error" hidden></div>
+      </div>
+
+      <div class="card" id="plan-card" hidden>
+        <div class="card-head">
+          <h2>检查结果</h2>
+          <span class="pill neutral" id="plan-pill">—</span>
+        </div>
+        <div class="decision" id="plan-decision"></div>
+        <div class="warn-line" id="plan-warnings" hidden></div>
+        <details class="fold-card" id="plan-tech">
+          <summary>技术详情</summary>
+          <div class="kv-grid" id="plan-facts"></div>
+          <div id="plan-diffs-wrap" hidden>
+            <h3>与交接现场的差异</h3>
+            <ul class="tight" id="plan-diffs"></ul>
+          </div>
+          <div class="note" id="plan-target"></div>
+        </details>
+        <label class="check-line" id="worktree-config-opt" hidden title="技术名称：extensions.worktreeConfig"><input id="enable-worktree-config" type="checkbox" checked>同时开启独立工作区配置（会修改该仓库 .git/config，用于安装提交钩子）</label>
+        <div class="inline-actions" id="plan-actions">
+          <button class="btn primary" id="btn-continue" type="button" hidden>继续上次接手</button>
+          <button class="btn primary" id="btn-apply" type="button" hidden>确认并恢复</button>
+          <button class="btn ghost" id="btn-replan" type="button">重新检查</button>
+        </div>
+        <div class="next-step" id="apply-result" hidden></div>
+        <div class="codeblock mono" id="apply-output" hidden></div>
+      </div>
+    </section>
+
+    <!-- B: continue -->
+    <section class="panel" id="panel-continue">
+      <div class="panel-head">
+        <div>
+          <h1>用实际目录继续接手</h1>
+          <p>下面的工作区、材料和接手指令都来自后端接收报告，不按目录名猜测。重复打开同一个包时，优先继续已有进度，不覆盖代码和提交。</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn ghost" id="btn-open-trae" type="button" disabled>用 TRAE 打开</button>
+        </div>
+      </div>
+      <div class="empty" id="continue-empty">先完成恢复，或继续一个可核实的已有接手。</div>
+      <div class="missing-panel" id="continue-missing-panel" hidden>
+        <div class="missing-panel-head">
+          <b>本次没有原样搬过来的层</b>
+          <span class="pill warn" id="continue-missing-count">—</span>
+        </div>
+        <div class="missing-panel-sub">接手前先看这里；每一层都说明它意味着什么，不折叠进详情。</div>
+        <div id="continue-missing-list"></div>
+      </div>
+      <div class="env-bar" id="continue-env-bar" hidden>
+        <div class="env-bar-head">
+          <b id="continue-env-title">环境自检</b>
+          <span class="pill neutral" id="continue-env-pill">—</span>
+        </div>
+        <ul class="tight" id="continue-env-missing"></ul>
+        <div class="inline-actions" id="continue-env-fix-row" hidden>
+          <code id="continue-env-fix"></code>
+          <button class="btn ghost" id="btn-copy-continue-env-fix" type="button">复制修复命令</button>
+        </div>
+        <div class="hint" id="continue-env-hint"></div>
+      </div>
+      <div id="continue-body" hidden>
+        <div class="note" id="demo-note" hidden></div>
+        <div class="grid2">
+          <div class="card">
+            <div class="card-head"><h2>实际位置</h2><span class="pill neutral" id="report-mode">—</span></div>
+            <div class="kv-grid" id="continue-facts"></div>
+            <div class="path-list" id="continue-paths"></div>
+            <div class="inline-actions">
+              <button class="btn ghost" id="btn-open-workspace" type="button">打开工作区目录</button>
+              <button class="btn ghost" id="btn-open-materials" type="button">打开材料目录</button>
+              <button class="btn ghost" id="btn-copy-workspace" type="button">复制工作区路径</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>已有进度</h2><span class="pill neutral" id="progress-pill">—</span></div>
+            <div class="kv-grid" id="progress-facts"></div>
+            <div class="note" id="progress-note"></div>
+            <div class="inline-actions">
+              <button class="btn ghost" id="btn-view-handoff" type="button">查看接手卡</button>
+              <button class="btn ghost" id="btn-view-evidence" type="button">查看证据原文</button>
+            </div>
+          </div>
+        </div>
+
+        <details class="fold-card" id="fold-guard" open>
+          <summary>接手规则检查</summary>
+        <div class="card" id="guard-card">
+          <div class="card-head">
+            <h2>接手规则检查</h2>
+            <span class="pill neutral" id="guard-state">—</span>
+          </div>
+          <div class="hook-alert" id="guard-hook-alert" hidden></div>
+          <div class="kv-grid" id="guard-facts"></div>
+          <div class="note" id="guard-note"></div>
+          <div id="guard-failures" class="guard-failures" hidden></div>
+          <div class="inline-actions">
+            <button class="btn primary" id="btn-guard-run" type="button" disabled>检查交接规则</button>
+            <button class="btn ghost" id="btn-guard-verify" type="button" disabled>运行项目验证</button>
+            <span class="hint" id="guard-hint">检查交接规则只做静态检查，不执行 交接包里的命令。</span>
+          </div>
+          <div id="guard-commands" class="guard-commands" hidden></div>
+        </div>
+        </details>
+
+        <details class="fold-card" id="fold-prompt">
+          <summary>接手指令</summary>
+        <div class="card prompt-card">
+          <div class="card-head">
+            <h2>接手指令（来自实际材料）</h2>
+            <div class="head-actions">
+              <button class="btn ghost" id="btn-copy-prompt" type="button">复制接手指令</button>
+              <button class="btn ghost" id="btn-read-prompt" type="button">重新读取</button>
+            </div>
+          </div>
+          <textarea id="prompt-text" readonly spellcheck="false"></textarea>
+          <div class="hint" id="prompt-path"></div>
+        </div>
+        </details>
+
+        <div class="card">
+          <div class="card-head"><h2>下一步命令（实际路径）</h2><button class="btn ghost" id="btn-copy-commands" type="button">复制全部</button></div>
+          <ol class="command-list" id="command-list"></ol>
+        </div>
+
+        <div class="card" id="material-card" hidden>
+          <div class="card-head"><h2 id="material-title">材料原文</h2><button class="btn ghost" id="btn-close-material" type="button">收起</button></div>
+          <div class="hint" id="material-path"></div>
+          <div class="file-block"><pre id="material-text"></pre></div>
+        </div>
+
+        <div class="card note-card">
+          <h3>交接纪律</h3>
+          <p>先只读核对任务、规则和 Git 现场，再改允许范围。独立工作区有独立的检出目录，可以直接提交；重复接手时不要 reset、不要重新 apply、不要覆盖已有改动。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- B: accept -->
+    <section class="panel" id="panel-accept">
+      <div class="panel-head">
+        <div>
+          <h1>验收与接手记录</h1>
+          <p>工作区检查和指定首次提交验收由本机后端实际运行，分别显示结论。首次提交验收会用独立干净副本实跑测试。</p>
+        </div>
+        <button class="btn ghost" id="btn-export-record" type="button">导出接手记录 JSON</button>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>工作区检查（可在提交前）</h2><span class="pill neutral" id="workspace-check-pill">未运行</span></div>
+        <p class="hint">检查当前目录的冻结文件、接口签名和全量测试，记录 <code>head_at_check</code> 与 <code>dirty</code>。</p>
+        <div class="inline-actions">
+          <button class="btn primary" id="btn-run-workspace" type="button" disabled>运行工作区检查</button>
+          <span class="hint" id="workspace-check-hint">先完成恢复或继续接手。</span>
+        </div>
+        <div class="accept-result" id="workspace-check-result" hidden></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>指定首次提交验收（提交后）</h2><span class="pill neutral" id="first-commit-pill">未运行</span></div>
+        <div class="form-grid">
+          <label>代码提交编号（40 位）
+            <input id="commit-input" type="text" placeholder="从接手工作区的代码提交记录中取得" autocomplete="off" spellcheck="false">
+          </label>
+        </div>
+        <div class="inline-actions">
+          <button class="btn primary" id="btn-run-first" type="button" disabled>运行首次提交验收</button>
+          <span class="hint" id="first-commit-hint">先完成恢复并填入代码提交编号。</span>
+        </div>
+        <div class="accept-result" id="first-commit-result" hidden></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>本次接手记录</h2><span class="hint">导出为 JSON，和 receive-report.json 一起归档</span></div>
+        <div class="form-grid">
+          <label>开始时间<input id="rec-start" type="text" placeholder="2026-11-29T16:00:00+08:00"></label>
+          <label>结束时间<input id="rec-end" type="text" placeholder="2026-11-29T16:20:00+08:00"></label>
+          <label>首次卡点<input id="rec-blocker" type="text" placeholder="例如 检查时发现缺少基线提交"></label>
+          <label>环境帮助<input id="rec-env" type="text" placeholder="例如 安装 Python 3.13 / Git 2.56"></label>
+          <label>业务解释<input id="rec-biz" type="text" placeholder="例如 需要解释首尾相接为何允许"></label>
+          <label>代码提交编号<input id="rec-commit" type="text" placeholder="40 位代码提交编号"></label>
+          <label>测试结果<input id="rec-tests" type="text" placeholder="例如 Ran 11 tests / OK / exit 0"></label>
+          <label>结论<select id="rec-result"><option value="pending">待实测</option><option value="pass">通过</option><option value="fail">未通过</option></select></label>
+        </div>
+      </div>
+    </section>
+
+    <!-- A: send -->
+    <section class="panel" id="panel-send">
+      <div class="panel-head">
+        <div>
+          <h1>交出项目</h1>
+          <p>从会话里带走进度、约束和证据，打包成可查验的交接包。</p>
+        </div>
+      </div>
+
+      <div id="give-source"></div>
+      <div class="card give-more" id="give-more">
+        <div class="card-head">
+          <h2>其他交出方式</h2>
+          <span class="pill info">高级流程</span>
+        </div>
+        <div class="give-more-grid">
+          <a class="give-more-item" id="link-give-switch" data-host-console="give" data-host-anchor="switch-card" href="/legacy?page=advanced&view=give">
+            <b>在本机换个 AI 继续</b>
+            <span>选择来源和目标 AI，先预览再执行；支持 Claude 工作区、TRAE 工作区与 Codex 新线程。</span>
+            <em>打开本机切换 →</em>
+          </a>
+          <a class="give-more-item" id="link-give-portable" data-host-console="give" data-host-anchor="portable-create-card" href="/legacy?page=advanced&view=give">
+            <b>发送到另一台设备</b>
+            <span>按打包范围、敏感信息处理和受保护文件生成单文件便携交接包（.agentpassport）。</span>
+            <em>生成便携包 →</em>
+          </a>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- 交接记录（默认工作台内直接显示，不跳转到另一套菜单） -->
+    <section class="panel" id="panel-history">
+      <div id="host-history-root"></div>
+    </section>
+
+    <!-- 会话中心 / 开发记忆 / 设置 / 高级交出与接手（在默认工作台内嵌显示，只保留一套导航与顶栏） -->
+    <section class="panel" id="panel-console">
+      <iframe class="console-embed-frame" id="console-frame-sessions" data-console-page="sessions" data-console-src="/console.html?embedded=1&amp;page=sessions" title="会话中心"></iframe>
+      <iframe class="console-embed-frame" id="console-frame-memory" data-console-page="memory" data-console-src="/console.html?embedded=1&amp;page=memory" title="开发记忆"></iframe>
+      <iframe class="console-embed-frame" id="console-frame-settings" data-console-page="settings" data-console-src="/console.html?embedded=1&amp;page=settings" title="设置"></iframe>
+      <iframe class="console-embed-frame" id="console-frame-give" data-console-page="give" data-console-src="/console.html?embedded=1&amp;page=migration&amp;view=give#switch-card" title="交出项目高级流程"></iframe>
+      <iframe class="console-embed-frame" id="console-frame-receive" data-console-page="receive" data-console-src="/console.html?embedded=1&amp;page=migration&amp;view=restore#portable-import-section" title="接手项目高级流程"></iframe>
+    </section>
+
+    <footer class="foot">
+      <span id="foot-version">AgentTransfer · 本地接手应用</span>
+      <span id="foot-backend">后端 —</span>
+      <span>样例数据，不用于生产</span>
+    </footer>
+  </main>
+</div>
+<div class="guide-modal" id="trae-guide-modal" hidden>
+  <div class="guide-modal-card" role="dialog" aria-modal="true" aria-labelledby="trae-guide-title">
+    <div class="guide-modal-head">
+      <div>
+        <h2 id="trae-guide-title">TRAE 首次连接引导</h2>
+        <p class="hint">在当前页面完成检测、预览与接入；不会跳转页面或关闭软件。</p>
+      </div>
+      <button class="btn ghost small" id="btn-close-trae-guide" type="button">关闭</button>
+    </div>
+    <div class="guide-modal-steps" id="trae-guide-steps"><div class="empty">正在检测 TRAE 与项目…</div></div>
+    <div class="form-grid">
+      <label>选择要接入的项目
+        <select id="trae-guide-project" disabled></select>
+      </label>
+    </div>
+    <div class="inline-actions">
+      <button class="btn ghost" id="btn-trae-guide-refresh" type="button">刷新检测</button>
+      <button class="btn ghost" id="btn-trae-guide-scan" type="button">扫描本机来源</button>
+      <button class="btn ghost" id="btn-trae-guide-preview" type="button" disabled>预览（不写入）</button>
+      <button class="btn primary" id="btn-trae-guide-connect" type="button" disabled>确认接入</button>
+    </div>
+    <div class="guide-modal-result" id="trae-guide-result">先选择项目并点“预览”，确认无误后再点“确认接入”。</div>
+    <div class="guide-connected" id="trae-guide-connected"></div>
+  </div>
+</div>
+<div class="drawer-backdrop" id="passport-detail-drawer" hidden>
+  <aside class="drawer-panel detail-drawer" role="dialog" aria-modal="true" aria-labelledby="passport-detail-title">
+    <header class="drawer-head">
+      <div>
+        <div class="kicker">接手详情</div>
+        <h2 id="passport-detail-title">路径、环境与完整报告</h2>
+        <p class="hint">以下内容来自本机后端的真实记录；未恢复项与警告会如实列出。</p>
+      </div>
+      <button class="icon-btn" id="btn-close-passport-detail-x" type="button" aria-label="关闭">×</button>
+    </header>
+    <div class="drawer-body">
+      <div class="warn-line" id="passport-result-warnings" hidden></div>
+      <div class="kv-grid" id="passport-result-facts"></div>
+      <div class="env-bar" id="passport-env-bar" hidden>
+        <div class="env-bar-head">
+          <b id="passport-env-title">环境自检</b>
+          <span class="pill neutral" id="passport-env-pill">—</span>
+        </div>
+        <ul class="tight" id="passport-env-missing"></ul>
+        <div class="inline-actions" id="passport-env-fix-row" hidden>
+          <code id="passport-env-fix"></code>
+          <button class="btn ghost" id="btn-copy-env-fix" type="button">复制修复命令</button>
+        </div>
+        <div class="hint" id="passport-env-hint"></div>
+      </div>
+      <div class="inline-actions" id="passport-mcp-actions" hidden>
+        <span class="help-tip" title="历史检索连接：允许接手后的 AI 在需要时查询之前的对话和开发依据。">?</span>
+        <button class="btn" id="btn-passport-mcp-inspect" type="button">检查 / 修复历史检索连接（MCP）</button>
+        <button class="btn" id="btn-passport-mcp-remove" type="button">移除 TRAE 历史检索连接（MCP）</button>
+        <label class="check-line" title="只对与 sidecar 完全一致、由本工具写入的条目运行 --check"><input id="passport-mcp-run-check" type="checkbox">运行自检（仅本工具写入的条目）</label>
+        <span class="hint" id="passport-mcp-hint"></span>
+      </div>
+      <div class="codeblock mono" id="passport-result-paths" hidden></div>
+    </div>
+    <footer class="drawer-foot">
+      <button class="btn ghost" id="btn-close-passport-detail" type="button">关闭</button>
+      <button class="btn primary" id="btn-passport-reconnect" type="button" hidden>用精简上下文重新接手</button>
+    </footer>
+  </aside>
+</div>
+
+<div class="drawer-backdrop" id="passport-history-drawer" hidden>
+  <aside class="drawer-panel history-drawer" role="dialog" aria-modal="true" aria-labelledby="passport-history-title">
+    <header class="drawer-head">
+      <div>
+        <div class="kicker">历史原文</div>
+        <h2 id="passport-history-title">搜索历史原文</h2>
+        <p class="hint">完整历史保留在本机，只有选中的内容才会进入新会话初始内容。</p>
+      </div>
+      <button class="icon-btn" id="btn-close-passport-history-x" type="button" aria-label="关闭">×</button>
+    </header>
+    <div class="drawer-body">
+      <div class="history-search-row" id="passport-history-tools" hidden>
+        <input id="passport-history-query" type="text" placeholder="检索未加载原文：关键词、文件名或用户原话" autocomplete="off">
+        <button class="btn primary" id="btn-passport-history-search" type="button">搜索</button>
+      </div>
+      <div class="history-meta hint" id="passport-history-meta">输入关键词后搜索历史原文。</div>
+      <div class="history-results" id="passport-history-results"></div>
+    </div>
+    <footer class="drawer-foot">
+      <button class="btn ghost" id="btn-passport-open-materials" type="button">打开材料目录</button>
+      <span class="hint">未加载的历史不会自动带入新会话。</span>
+    </footer>
+  </aside>
+</div>
+
+<div class="guide-modal" id="overlay-unknown-modal" hidden>
+  <div class="guide-modal-card modal-sm" role="dialog" aria-modal="true" aria-labelledby="overlay-unknown-title">
+    <div class="guide-modal-head">
+      <div>
+        <h2 id="overlay-unknown-title">无法确认交接材料的项目归属</h2>
+      </div>
+    </div>
+    <p class="hint">这份材料可能来自其他项目，继续合并可能引入无关的任务、规则或决策。</p>
+    <div class="inline-actions modal-actions">
+      <button class="btn ghost" id="btn-overlay-unknown-cancel" type="button">取消合并</button>
+      <button class="btn primary" id="btn-overlay-unknown-merge" type="button">仍然合并</button>
+    </div>
+  </div>
+</div>
+
+<div class="guide-modal" id="lock-confirm-modal" hidden>
+  <div class="guide-modal-card modal-sm" role="dialog" aria-modal="true" aria-labelledby="lock-confirm-title">
+    <div class="guide-modal-head">
+      <div>
+        <h2 id="lock-confirm-title">上一次交接任务可能未正常结束</h2>
+      </div>
+    </div>
+    <p class="hint">请确认之前的生成任务已经停止，避免重复写入。</p>
+    <div class="inline-actions modal-actions">
+      <button class="btn ghost" id="btn-lock-confirm-cancel" type="button">取消</button>
+      <button class="btn primary" id="btn-lock-confirm-regenerate" type="button">重新生成</button>
+    </div>
+  </div>
+</div>
+
+<div class="guide-modal" id="passport-title-modal" hidden>
+  <div class="guide-modal-card modal-sm" role="dialog" aria-modal="true" aria-labelledby="passport-title-modal-title">
+    <div class="guide-modal-head">
+      <div>
+        <h2 id="passport-title-modal-title">来源会话标题</h2>
+      </div>
+      <button class="btn ghost small" id="btn-close-title-modal" type="button">关闭</button>
+    </div>
+    <div class="passport-title-full" id="passport-title-full"></div>
+  </div>
+</div>
+
+<script src="/history-view.js"></script>
+<script src="/host.js"></script>
+</body>
+</html>

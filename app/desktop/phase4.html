@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentTransfer 接手工作台</title>
+<style>
+/*__AT_CSS__*/
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div class="brand">
+      <div class="mark">AT</div>
+      <div>
+        <div class="brand-name">AgentTransfer</div>
+        <div class="brand-sub">接手工作台 · <span id="pkg-version">0.4.0</span></div>
+      </div>
+    </div>
+    <div class="project">
+      <div class="project-kicker">当前交接</div>
+      <div class="project-name" id="project-name">实验室仪器预约</div>
+      <div class="project-route" id="project-route">Codex → TRAE</div>
+      <div class="project-meta mono" id="project-baseline">baseline</div>
+    </div>
+    <nav class="steps" aria-label="接手步骤">
+      <button class="step active" data-step="verify" type="button"><span class="num">1</span><span><b>验证交接包</b><small>先确认拿到的是原包</small></span></button>
+      <button class="step" data-step="card" type="button"><span class="num">2</span><span><b>看接手卡</b><small>任务、规则、证据</small></span></button>
+      <button class="step" data-step="repo" type="button"><span class="num">3</span><span><b>关联仓库</b><small>已有仓库或基线新建</small></span></button>
+      <button class="step" data-step="trae" type="button"><span class="num">4</span><span><b>在 TRAE 继续</b><small>复制接手指令</small></span></button>
+      <button class="step" data-step="accept" type="button"><span class="num">5</span><span><b>验收与记录</b><small>首次提交、测试、用时</small></span></button>
+    </nav>
+    <div class="rail-foot">
+      <div class="sample-tag">样例数据 · illustrative</div>
+      <div>离线可打开 · 不访问网络</div>
+      <div class="mono" id="rail-sha">SHA-256 …</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="crumbs"><span>接手工作台</span><span class="sep">/</span><span id="crumb">验证交接包</span></div>
+      <div class="top-actions">
+        <span class="pill neutral" id="status-pill">尚未验包</span>
+        <button class="btn ghost" id="btn-print" type="button">打印 / 另存 PDF</button>
+      </div>
+    </header>
+
+    <div class="banner">
+      <b>这是验收样例。</b> 仓库、Codex 会话与交接材料为第一阶段至第三阶段构造的样例；真实 TRAE 会话摘录已标注来源。页面只读，不会修改任何仓库。
+    </div>
+
+    <section class="panel active" id="panel-verify">
+      <div class="panel-head">
+        <div>
+          <h1>先验证交接包，再看内容</h1>
+          <p>选择你下载到的 <code>.agenttransfer</code> 文件。页面会计算 SHA-256、读取 ZIP 清单并逐文件复核；深度校验仍以命令行 <code>inspect</code> 为准。</p>
+        </div>
+        <div class="expect">
+          <div class="expect-label">期望包摘要</div>
+          <div class="mono" id="expect-sha">…</div>
+          <div class="expect-sub" id="expect-sub">…</div>
+        </div>
+      </div>
+
+      <div class="drop" id="drop">
+        <input type="file" id="bundle-file" accept=".agenttransfer,.zip" hidden>
+        <div class="drop-icon">AT</div>
+        <div>
+          <div class="drop-title">选择或拖入 handoff.agenttransfer</div>
+          <div class="drop-sub">文件只在本机浏览器内读取，不上传。也可以直接运行 <code>python tools\agenttransfer.py inspect handoff.agenttransfer</code>。</div>
+        </div>
+        <button class="btn primary" id="btn-pick" type="button">选择文件</button>
+      </div>
+
+      <div class="progress-wrap" id="progress-wrap" hidden>
+        <div class="progress"><div class="progress-bar" id="progress-bar"></div></div>
+        <div class="progress-label" id="progress-label">准备中…</div>
+      </div>
+
+      <div class="verify-result" id="verify-result" hidden>
+        <div class="result-head">
+          <span class="pill" id="verify-pill">…</span>
+          <span id="verify-title"></span>
+        </div>
+        <div class="kv-grid" id="verify-facts"></div>
+        <details class="files-details" id="files-details">
+          <summary>包内文件与逐项校验</summary>
+          <div class="table-wrap"><table class="table" id="files-table"></table></div>
+        </details>
+        <div class="next-step" id="verify-next"></div>
+      </div>
+
+      <div class="card note-card">
+        <h3>浏览器轻校验的边界</h3>
+        <p>页面检查包摘要、ZIP 结构、manifest/handoff 一致性、逐文件 SHA-256 与快照字段；不生成隔离工作区、不改仓库。真正的恢复、身份核对与三层回读由 <code>agenttransfer.py apply</code> 完成，结果写入 <code>receive-report.json</code>。</p>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-card">
+      <div class="panel-head">
+        <div>
+          <h1>接手卡</h1>
+          <p>先只读核对任务、规则和 Git 现场。规则可以点开原文，旧规则和已放弃方案不会重新生效。</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn ghost" id="btn-open-materials" type="button" title="复制 apply 生成的材料目录">复制材料路径</button>
+        </div>
+      </div>
+
+      <div class="grid2">
+        <div class="card task-card" id="task-card"></div>
+        <div class="card" id="git-card"></div>
+      </div>
+
+      <div class="card rules-card">
+        <div class="card-head">
+          <h2>规则与证据 <span class="count" id="rule-count"></span></h2>
+          <div class="rule-filter" id="rule-filter"></div>
+        </div>
+        <div class="rules-layout">
+          <div class="rule-list" id="rule-list"></div>
+          <div class="evidence-pane" id="evidence-pane">
+            <div class="empty">选择左侧规则查看证据原文。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid2">
+        <div class="card" id="source-card"></div>
+        <div class="card" id="frozen-card"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-repo">
+      <div class="panel-head">
+        <div>
+          <h1>关联你的仓库</h1>
+          <p>B 的仓库保持原样；现场与交接不一致时，工具会在仓库外创建 <code>git worktree</code> 隔离恢复。页面不能读取本地磁盘，命令需要在包目录的终端运行。</p>
+        </div>
+      </div>
+
+      <div class="card env-card">
+        <div class="card-head"><h2>环境检查</h2><span class="pill neutral" id="env-pill">未检查</span></div>
+        <div class="env-grid" id="env-grid"></div>
+        <div class="inline-actions">
+          <button class="btn primary" id="btn-check-env" type="button">在本页检查浏览器能力</button>
+          <span class="hint">Python 与 Git 版本请运行 <code>python tools\doctor.py</code>。</span>
+        </div>
+      </div>
+
+      <div class="card" id="report-card">
+        <div class="card-head"><h2>读取实际接收报告</h2><span class="pill neutral" id="report-pill">未读取</span></div>
+        <p class="hint">apply 成功后，把生成的 <code>receive-report.json</code> 读进页面。后面的工作区、材料、TRAE 指令和验收命令都使用报告里的实际路径，不再按目录名猜；文件是否存在由 CLI 确认。</p>
+        <div class="drop" id="report-drop">
+          <input type="file" id="report-file" accept=".json,application/json" hidden>
+          <div class="drop-icon">R</div>
+          <div>
+            <div class="drop-title">选择 receive-report.json</div>
+            <div class="drop-sub">页面核对 result、handoff_id 与包 SHA-256；existing、新建 worktree、已有接手进度都从这一份真实结果继续。</div>
+          </div>
+          <button class="btn primary" id="btn-pick-report" type="button">选择报告</button>
+        </div>
+        <div class="kv-grid" id="report-facts" hidden></div>
+        <div class="next-step" id="report-next" hidden></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>仓库与工作区</h2></div>
+        <div class="form-grid">
+          <label>B 的仓库路径（已有 Git 仓库）
+            <input id="repo-path" type="text" placeholder="例如 D:\work\lab-booking-b" autocomplete="off" spellcheck="false">
+          </label>
+          <label>隔离工作区根目录（仓库外）
+            <input id="ws-path" type="text" placeholder="例如 D:\work\agenttransfer-workspaces" autocomplete="off" spellcheck="false">
+          </label>
+          <label>包目录（解压后的 <span id="pkg-folder-name">AgentTransfer</span>）
+            <input id="pkg-path" type="text" placeholder="例如 D:\work\AgentTransfer-0.4.1" autocomplete="off" spellcheck="false">
+          </label>
+        </div>
+        <div class="warn-line" id="path-warn" hidden>路径还不完整。下面的接手指令和接手卡仍可查看；补全后再复制命令。</div>
+        <div class="expected-identity">
+          <div><span>源根提交</span><code id="exp-root">…</code></div>
+          <div><span>源基线</span><code id="exp-baseline">…</code></div>
+          <div><span>正常结果</span><code>worktree + 三层 pass + B original unchanged</code></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>按顺序执行</h2><button class="btn ghost" id="btn-copy-all" type="button">复制全部命令</button></div>
+        <ol class="command-list" id="command-list"></ol>
+        <div class="note">
+          <b>已有仓库怎么核对：</b> <code>git -C "&lt;B 仓库&gt;" rev-parse HEAD</code> 应为 <code id="inline-baseline">529fe4f</code>，<code>git log --format=%H --reverse</code> 的第一条应为 <code id="inline-root">aa99846</code>。若缺少基线提交，工具会阻止恢复并保留 B 原目录。重复 apply 时，只要目标目录已存在，工具会先核对归属：能核实就返回实际继续路径，不能核实就停止，不删除文件、不改 Git 状态、不重置提交。
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-trae">
+      <div class="panel-head">
+        <div>
+          <h1>在 TRAE 新会话继续</h1>
+          <p>先读取 <code>receive-report.json</code>。页面会把报告里的 <code>next.instruction_file</code>、<code>next.open_directory</code> 和材料路径写进指令；没有报告时不会猜测工作区。</p>
+        </div>
+        <button class="btn primary" id="btn-copy-prompt" type="button">复制接手指令</button>
+      </div>
+
+      <div class="card prompt-card">
+        <div class="card-head"><h2>接手指令</h2><span class="pill warn" id="prompt-state">等待接收报告</span></div>
+        <textarea id="prompt-text" readonly spellcheck="false"></textarea>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <h2>接手时必须守住</h2>
+          <ul class="tight" id="guard-list"></ul>
+        </div>
+        <div class="card">
+          <h2>完成后应报告</h2>
+          <ul class="tight">
+            <li>修改文件列表与理由</li>
+            <li>测试命令、实际退出码与输出尾部</li>
+            <li>首次提交 SHA 与提交标题</li>
+            <li>冻结测试是否保持字节不变</li>
+            <li>是否需要业务解释或环境帮助</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-accept">
+      <div class="panel-head">
+        <div>
+          <h1>验收与接手记录</h1>
+          <p>以接手者的首次提交和独立复跑为准。下面的检查项与记录会导出为 JSON，方便和 <code>receive-report.json</code> 一起归档。</p>
+        </div>
+        <button class="btn ghost" id="btn-export-record" type="button">导出接手记录 JSON</button>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>验收清单</h2><span class="pill neutral" id="accept-pill">0 / 0</span></div>
+        <div class="checklist" id="accept-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>工作区检查（可在提交前）</h2><button class="btn ghost" id="btn-copy-workspace-check" type="button">复制工作区检查命令</button></div>
+        <div class="codeblock mono" id="workspace-check-command"></div>
+        <div class="expected-grid" id="workspace-check-expected"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>指定首次提交验收（提交后）</h2><button class="btn ghost" id="btn-copy-first-commit" type="button">复制首次提交验收命令</button></div>
+        <div class="codeblock mono" id="first-commit-command"></div>
+        <div class="expected-grid" id="first-commit-expected"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>本次接手记录</h2><span class="hint">人员不到位时先留空，异机结果标注待实测</span></div>
+        <div class="form-grid">
+          <label>开始时间<input id="rec-start" type="text" placeholder="2026-11-29T16:00:00+08:00"></label>
+          <label>结束时间<input id="rec-end" type="text" placeholder="2026-11-29T16:20:00+08:00"></label>
+          <label>首次卡点<input id="rec-blocker" type="text" placeholder="例如 apply 提示仓库缺少基线提交"></label>
+          <label>环境帮助<input id="rec-env" type="text" placeholder="例如 安装 Python 3.13 / Git 2.56"></label>
+          <label>业务解释<input id="rec-biz" type="text" placeholder="例如 需要解释首尾相接为何允许"></label>
+          <label>首次提交 SHA<input id="rec-commit" type="text" placeholder="40 位 commit SHA"></label>
+          <label>测试结果<input id="rec-tests" type="text" placeholder="例如 Ran 11 tests / OK / exit 0"></label>
+          <label>结论<select id="rec-result"><option value="pending">待实测</option><option value="pass">通过</option><option value="fail">未通过</option></select></label>
+        </div>
+      </div>
+
+      <div class="card note-card">
+        <h3>独立复跑</h3>
+        <p>首次提交验收已经会用 <code>git archive</code> 导出独立干净副本并实际跑测试；下面的命令再从普通克隆复跑一次，证明提交离开接手工作区也能通过。</p>
+        <div class="codeblock mono" id="rerun-command"></div>
+        <p class="hint">复跑目录不应复用接手工作区，也不要读取 A 的开发目录。首次提交 SHA 取自本页“首次提交 SHA”输入框。</p>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <span id="foot-version">AgentTransfer · 桌面接手件</span>
+      <span id="foot-route">Codex → TRAE</span>
+      <span>样例数据，不用于生产</span>
+    </footer>
+  </main>
+</div>
+
+<script id="at-data" type="application/json">__AT_DATA__</script>
+<script>
+/*__AT_JS__*/
+</script>
+</body>
+</html>

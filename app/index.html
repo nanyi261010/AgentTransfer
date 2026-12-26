@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>会话选择 · AgentTransfer</title>
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body data-page="select">
+  <header class="appbar">
+    <div class="appbar-inner">
+      <a class="brand" href="index.html" style="color:inherit;text-decoration:none">
+        <span class="brand-mark">AT</span>
+        <span>
+          <span class="brand-name">AgentTransfer</span>
+          <span class="brand-sub">项目交接 · Phase 3</span>
+        </span>
+      </a>
+      <nav class="mainnav" aria-label="主要步骤">
+        <a class="active" href="index.html">1 会话选择</a>
+        <a href="handoff.html">2 接手卡</a>
+        <a href="handoff.html#phase2">3 实际交接</a>
+        <a href="handoff.html#phase3">4 双路线</a>
+      </nav>
+      <span class="appbar-spacer"></span>
+      <div class="appbar-meta">
+        <span class="badge warn no-dot">样例数据 · illustrative</span>
+        <span class="mono" id="appbar-session">真实开发会话保留中</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="page-head">
+      <div>
+        <div class="eyebrow">准备交接 · 第 1 步 / 共 2 步</div>
+        <h1>先选对会话，再交出项目。</h1>
+        <p class="lede">
+          自动读取只对实测可用的来源开放；TRAE 本机消息库不可读，按手动摘录处理。
+          所有来源都要先预览，再明确勾选。同名会话靠预览、活动时间和稳定 ID 辨认。
+        </p>
+      </div>
+      <div class="badge info no-dot" id="step-hint">预计 2 条自动会话 + 2 段手动摘录</div>
+    </div>
+
+    <div class="shell">
+      <div class="stack" id="main-column"></div>
+      <aside class="summary-panel" id="summary-panel" aria-label="本次交接摘要"></aside>
+    </div>
+  </main>
+
+  <div class="modal" id="preview-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="preview-title">
+      <div class="modal-head">
+        <div class="modal-head-main">
+          <h3 id="preview-title">会话预览</h3>
+          <div class="modal-sub" id="preview-sub"></div>
+        </div>
+        <button class="btn btn-ghost" id="preview-close" type="button" aria-label="关闭">关闭</button>
+      </div>
+      <div class="modal-body" id="preview-body"></div>
+      <div class="modal-foot">
+        <span class="hint" id="preview-hint">预览后即可勾选。</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" id="preview-cancel" type="button">返回列表</button>
+          <button class="btn btn-accent" id="preview-accept" type="button">纳入交接</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="import-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="import-title">
+      <div class="modal-head">
+        <div class="modal-head-main">
+          <h3 id="import-title">新增一段手工摘录</h3>
+          <div class="modal-sub">TRAE 原文不可自动读取；粘贴内容会标记「归属未核验」。</div>
+        </div>
+        <button class="btn btn-ghost" id="import-close" type="button" aria-label="关闭">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:grid;gap:10px">
+          <label style="display:grid;gap:5px">
+            <span style="font-size:12px;font-weight:700;color:var(--muted)">摘录标题</span>
+            <input id="import-name" class="btn" style="text-align:left;cursor:text" placeholder="例如：TRAE 摘录 · 120 分钟确认">
+          </label>
+          <label style="display:grid;gap:5px">
+            <span style="font-size:12px;font-weight:700;color:var(--muted)">粘贴内容（每行一段）</span>
+            <textarea id="import-text" rows="7" style="width:100%;border:1px solid var(--line-strong);border-radius:10px;background:#fffdf8;padding:10px;resize:vertical;line-height:1.6" placeholder="把 TRAE 中选中的原文粘贴到这里，每行一段。"></textarea>
+          </label>
+          <div class="cutoff-box" style="margin-top:0">
+            <div class="cutoff-row">
+              <label for="import-cutoff">截止位置</label>
+              <select id="import-cutoff">
+                <option value="end">会话末尾</option>
+              </select>
+            </div>
+            <div class="cutoff-note">截止之后的内容不会带入交接；角色与项目归属均标记为未核验。</div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <span class="hint">只在本页预演，不写回 handoff.json。</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" id="import-cancel" type="button">取消</button>
+          <button class="btn btn-accent" id="import-add" type="button">加入本次交接</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="assets/data.js"></script>
+  <script src="assets/select.js"></script>
+</body>
+</html>
