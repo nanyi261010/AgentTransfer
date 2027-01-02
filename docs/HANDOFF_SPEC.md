@@ -48,7 +48,7 @@
 | --- | --- | --- |
 | `identity` | `source` \| `source_metadata_only` \| `missing` \| `legacy_unknown` | 会话身份是否源自本机原始会话库可核验记录 |
 | `messages` | `full` \| `partial` \| `missing` | 用户与助手可见对话是否完整（如 TRAE Hook 采集或粘贴标记为 `partial`） |
-| `tool_calls` | `full` \| `partial` \| `missing` | 工具调用入参与返回结果是否包含（Codex/Claude 可读，TRAE Hook 标 `missing`） |
+| `tool_calls` | `full` \| `partial` \| `missing` | 工具调用入参与返回结果是否包含（Codex/Claude/Cursor/Antigravity 可读，TRAE Hook 标 `missing`） |
 | `runtime_git` | `full` \| `partial` \| `missing` | 是否包含剥离时刻的 Git 基线与未提交工作树补丁/快照 |
 | `runtime_env` | `names_only` \| `missing` | 环境变量状态（安全规范强制最高只能为 `names_only`） |
 | `system_prompt` | `full` \| `partial` \| `missing` | 宿主系统提示词是否可核验（无原文时必须标 `missing`） |
@@ -58,13 +58,15 @@
 
 ## 4. 统一启动上下文计划（`agenttransfer.context-plan.v1`）
 
-当接手端将 Passport 挂载到具体宿主（TRAE / Claude Code / Codex / 通用目录）时，`tools/context_filter.py` 会生成确定性的上下文预算计划：
+当接手端将 Passport 挂载到具体宿主（TRAE / Claude Code / Cursor / Antigravity / Codex / 通用目录）时，`tools/context_filter.py` 会生成确定性的上下文预算计划：
 
 1. **统一计量公式**：对实际将注入目标宿主的文本载荷估算 Token，并乘以 **1.25 安全系数**（`C = ceil(estimated_tokens * 1.25)`），防止跨分词器误差导致首轮超限。
 2. **默认预算档位**：默认 `8,000 tokens`（支持切换 `4,000` 或自定义预算）。必选核心约束若超出预算，计划直接阻断并输出溢出分组、证据坐标与裁剪建议，绝不静默截断硬约束。
 3. **单一正文去重**：
    - 工作区根目录只生成一份启动正文 `AGENTTRANSFER_HANDOFF.md`；
    - Claude Code 的 `CLAUDE.md` 仅写入幂等受管短标记段并引用 `@AGENTTRANSFER_HANDOFF.md`；
+   - Cursor 的 `.cursor/rules/agenttransfer-handoff.mdc` 仅写入 `alwaysApply: true` 短引导并指向 `AGENTTRANSFER_HANDOFF.md`，同时安全备份合并项目级 `.cursor/mcp.json`；
+   - Antigravity 的 `.agents/rules/agenttransfer_handoff.md` 与 `GEMINI.md` 仅写入受管短标记段与 `@[AGENTTRANSFER_HANDOFF.md]` 引用（严守 24KB 单规则上限），并支持安全备份合并 `~/.gemini/config/mcp_config.json`；
    - TRAE 的 `.trae/rules/agenttransfer_handoff.md` 与一次性 `SessionStart` Hook 仅包含短引导、计划指纹与相对路径，避免同一段上下文被重复计费三次。
 4. **未加载历史归档（`history/`）**：未被选入首屏预算的历史对话按序切分为 `history/index.json`、`history/README.md` 与 `history/segments/*.md`，供 Agent 按需翻阅或通过 MCP 查询。
 

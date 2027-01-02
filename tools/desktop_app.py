@@ -223,6 +223,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--codex-home", default="", help="Codex 只读数据目录（测试/验收用）")
     parser.add_argument("--claude-home", default="", help="Claude 只读数据目录（测试/验收用）")
     parser.add_argument("--trae-db", default="", help="TRAE Hooks 只读数据库路径（测试/验收用）")
+    parser.add_argument("--antigravity-home", default="", help="Antigravity 只读数据目录（测试/验收用）")
+    parser.add_argument("--cursor-home", default="", help="Cursor User 只读数据目录（测试/验收用）")
+    parser.add_argument("--cursor-cli-home", default="", help="Cursor CLI transcript 只读目录（测试/验收用）")
     parser.add_argument("--no-window", action="store_true", help="只启动本地后端，不打开窗口")
     parser.add_argument("--self-test", action="store_true", help="运行一键示例接手并退出")
     parser.add_argument("--self-test-accept", action="store_true", help="示例接手后再运行工作区检查")
@@ -268,6 +271,10 @@ def main(argv: list[str] | None = None) -> int:
         "codex_home": args.codex_home or None,
         "claude_home": args.claude_home or None,
         "trae_db": args.trae_db or None,
+        "antigravity_home": args.antigravity_home or None,
+        "cursor_home": args.cursor_home or None,
+        "cursor_cli_home": args.cursor_cli_home or None,
+        "include_new_sources": True,
     }
     try:
         host, httpd, api, state = start_host(

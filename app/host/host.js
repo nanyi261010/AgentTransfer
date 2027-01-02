@@ -85,9 +85,9 @@
       source: "claude",
       traeMode: "collected",
       traeTimer: null,
-      env: { claude: null, codex: null, legacy: null, trae: null },
-      sessions: { claude: [], codex: [], trae: [] },
-      showHidden: { claude: false, codex: false },
+      env: { claude: null, codex: null, legacy: null, trae: null, cursor: null, antigravity: null },
+      sessions: { claude: [], codex: [], trae: [], cursor: [], antigravity: [] },
+      showHidden: { claude: false, codex: false, cursor: false, antigravity: false },
       selected: [],
       jobId: "",
       job: null,
@@ -581,6 +581,43 @@
     document.querySelector(".main").scrollTop = 0;
   }
 
+  function detachHomeInputId(source) {
+    return {
+      claude: "detach-claude-home",
+      codex: "detach-codex-home",
+      cursor: "detach-cursor-home",
+      antigravity: "detach-antigravity-home",
+    }[source] || "";
+  }
+
+  function detachNoisySource(source) {
+    return source === "codex" || source === "cursor" || source === "antigravity";
+  }
+
+  function updateDetachFilterBadge(source) {
+    const badge = $("detach-filter-badge");
+    if (!badge) return;
+    const active = source || (S.detach && S.detach.source) || "";
+    if (!detachNoisySource(active)) {
+      badge.hidden = true;
+      badge.textContent = "";
+      return;
+    }
+    const envData = (S.detach.env && S.detach.env[active]) || {};
+    const rows = envData.sessions || (S.detach.sessions && S.detach.sessions[active]) || [];
+    const hidden = rows.filter((item) => item.visible === false).length;
+    if (!hidden) {
+      badge.hidden = true;
+      badge.textContent = "";
+      return;
+    }
+    const showHidden = !!(S.detach.showHidden && S.detach.showHidden[active]);
+    badge.hidden = false;
+    badge.textContent = showHidden
+      ? `已显示全部 · 含 ${hidden} 条后台子代理`
+      : `已过滤 ${hidden} 条后台子代理`;
+  }
+
   function revealManualSource(source) {
     if (source === "claude") {
       $("claude-home-wrap").hidden = false;
@@ -588,6 +625,12 @@
     } else if (source === "codex") {
       $("codex-home-wrap").hidden = false;
       $("detach-codex-home").focus();
+    } else if (source === "cursor") {
+      $("cursor-home-wrap").hidden = false;
+      $("detach-cursor-home").focus();
+    } else if (source === "antigravity") {
+      $("antigravity-home-wrap").hidden = false;
+      $("detach-antigravity-home").focus();
     } else if (source === "trae") {
       $("detach-trae").hidden = false;
     }
@@ -599,8 +642,16 @@
       startGive("trae");
       return;
     }
-    const input = $(row.source === "claude" ? "detach-claude-home" : "detach-codex-home");
-    if (input && row.path) input.value = row.path;
+    const input = $(detachHomeInputId(row.source));
+    if (input) {
+      const value = row.source === "cursor"
+        ? (row.cursor_home || row.path || "")
+        : (row.source === "antigravity" ? (row.antigravity_home || row.path || "") : (row.path || ""));
+      if (value) input.value = value;
+    }
+    if (row.source === "cursor" && $("detach-cursor-cli-home") && row.cursor_cli_home) {
+      $("detach-cursor-cli-home").value = row.cursor_cli_home;
+    }
     S.detach.env[row.source] = null;
     startGive(row.source);
   }
@@ -639,7 +690,13 @@
     const line = $("detach-out-line");
     if (line) line.hidden = true;
     (data.sources || []).forEach((row) => {
-      const lineId = row.source === "claude" ? "claude-detect-line" : (row.source === "codex" ? "codex-detect-line" : "");
+      const lineMap = {
+        claude: "claude-detect-line",
+        codex: "codex-detect-line",
+        cursor: "cursor-detect-line",
+        antigravity: "antigravity-detect-line",
+      };
+      const lineId = lineMap[row.source] || "";
       const line = lineId ? $(lineId) : null;
       if (!line) return;
       line.hidden = false;
@@ -650,8 +707,16 @@
         const pathHtml = row.path ? `<code class="detect-path" title="${esc(row.path)}">${esc(row.path)}</code>` : "";
         line.innerHTML = `<span class="detect-main"><span class="ok-mark">✓</span> 已找到 ${esc(row.label)}${count}${detailTip}</span>${pathHtml}`;
         if (S.enhanceHelpTips) S.enhanceHelpTips(line);
-        const input = $(row.source === "claude" ? "detach-claude-home" : "detach-codex-home");
-        if (input && row.path && !input.value.trim()) input.value = row.path;
+        const input = $(detachHomeInputId(row.source));
+        if (input) {
+          const value = row.source === "cursor"
+            ? (row.cursor_home || row.path || "")
+            : (row.source === "antigravity" ? (row.antigravity_home || row.path || "") : (row.path || ""));
+          if (value && !input.value.trim()) input.value = value;
+        }
+        if (row.source === "cursor" && $("detach-cursor-cli-home") && row.cursor_cli_home && !$("detach-cursor-cli-home").value.trim()) {
+          $("detach-cursor-cli-home").value = row.cursor_cli_home;
+        }
       } else {
         line.innerHTML = `<span class="detect-main">没有自动找到 ${esc(row.label)} ` +
           `<button class="link-btn" type="button" data-manual="${esc(row.source)}">手动指定目录</button></span>`;
@@ -852,7 +917,7 @@
     const sub = $("passport-result-hero-sub");
     if (!title || !sub) return;
     const target = report.target || "";
-    const workspace = target === "trae_workspace" || target === "claude_workspace";
+    const workspace = target === "trae_workspace" || target === "claude_workspace" || target === "cursor_workspace" || target === "antigravity_workspace";
     const codex = target === "codex_thread";
     const codexCreated = !!(report.native_session_created || (report.native_thread || {}).created);
     const plain = workspace && report.workspace_mode === "plain";
@@ -873,6 +938,16 @@
     } else if (target === "claude_workspace") {
       heading = "Claude 工作区已就绪";
       subtitle = "在 Claude 中打开工作区，新建会话即可继续开发。";
+    } else if (target === "cursor_workspace") {
+      heading = "Cursor 工作区已就绪";
+      subtitle = fileSnapshot
+        ? "已按完整项目快照复制隔离工作区（无 Git 基线）。在 Cursor 中打开工作区后新建对话继续开发；不会恢复原生聊天窗口。"
+        : "在 Cursor 中打开工作区后新建对话继续开发；不会恢复原生聊天窗口。";
+    } else if (target === "antigravity_workspace") {
+      heading = "Antigravity 工作区已就绪";
+      subtitle = fileSnapshot
+        ? "已按完整项目快照复制隔离工作区（无 Git 基线）。在 Antigravity 中打开工作区后新建对话继续开发；不会恢复原生聊天窗口。"
+        : "在 Antigravity 中打开工作区后新建对话继续开发；不会恢复原生聊天窗口。";
     } else if (target === "trae_workspace") {
       heading = "TRAE 工作区已就绪";
       subtitle = fileSnapshot
@@ -906,7 +981,7 @@
     }
     const criticalWarnings = (Array.isArray(report.warnings) ? report.warnings : []).filter((code) => {
       const text = String(code || "");
-      return /^(env_missing|git_restore_failed|runtime_git_missing|messages_missing|messages_partial|message_truncated|context_missing|hooks_failed|mcp_error|open_failed|native_session_failed|claude.*failed|trae.*failed)/i.test(text);
+      return /^(env_missing|git_restore_failed|runtime_git_missing|messages_missing|messages_partial|message_truncated|context_missing|hooks_failed|mcp_error|open_failed|native_session_failed|claude.*failed|trae.*failed|cursor.*failed|antigravity.*failed)/i.test(text);
     });
     const warningCount = criticalWarnings.length;
     summary.innerHTML =
@@ -1203,7 +1278,7 @@
   }
 
   function passportSourceLabel(report) {
-    const labels = { codex: "Codex", claude: "Claude Code", claude_workspace: "Claude Code", claude_code: "Claude Code", trae: "TRAE", legacy: "legacy 项目包", paste: "粘贴文本" };
+    const labels = { codex: "Codex", claude: "Claude Code", claude_workspace: "Claude Code", claude_code: "Claude Code", cursor: "Cursor", antigravity: "Antigravity", trae: "TRAE", legacy: "legacy 项目包", paste: "粘贴文本" };
     const host = report.source_host || {};
     const raw = host.product || host.tool || "";
     if (raw) {
@@ -1434,14 +1509,14 @@
     $("passport-path-line").hidden = false;
     $("passport-path").textContent = S.passport;
     setPill($("passport-pill"), "ok", "只读检查通过");
-    const sourceShort = { codex: "Codex", claude: "Claude Code", trae: "TRAE", legacy: "legacy 项目包", paste: "粘贴文本" }[report.source_kind]
+    const sourceShort = { codex: "Codex", claude: "Claude Code", cursor: "Cursor", antigravity: "Antigravity", trae: "TRAE", legacy: "legacy 项目包", paste: "粘贴文本" }[report.source_kind]
       || sourceLabel.split(" ")[0] || "agent";
     setPill($("passport-pill-state"), "info", sourceShort);
     $("passport-plain-summary").textContent =
       `这个交接包来自 ${sourceLabel} 会话《${title}》。` +
       (messageFull ? "对话记录已完整带入。" : "对话记录只带入了一部分。") +
       (missingPlain.length ? `没有完整带入：${missingPlain.join("、")}。` : "关键内容已完整带入，可以继续接手。") +
-      (gitState !== "full" ? " 因为缺少项目代码现场，接上 TRAE/Claude/Codex 时必须另选一个包含源码的真实项目目录；本包不会恢复原项目代码快照。" : "");
+      (gitState !== "full" ? " 因为缺少项目代码现场，接上目标工具时必须另选一个包含源码的真实项目目录；本包不会恢复原项目代码快照。" : "");
     keysGrid($("passport-facts"), [
       ["会话标题", title],
       ["来源", sourceLabel],
@@ -1510,6 +1585,10 @@
     const trae = target === "trae_workspace";
     const claude = target === "claude_workspace";
     const codex = target === "codex_thread";
+    const cursor = target === "cursor_workspace";
+    const antigravity = target === "antigravity_workspace";
+    const workspace = trae || claude || cursor || antigravity;
+    const nativeOpen = trae || cursor || antigravity;
     const repo = $("passport-repo").value.trim();
     const out = $("passport-out").value.trim();
     const root = $("passport-root").value.trim();
@@ -1517,12 +1596,24 @@
     $("passport-repo-label").hidden = generic;
     $("passport-out-label").hidden = !generic;
     $("passport-root-label").hidden = generic || !hasRepo || codex;
-    $("passport-open-line").hidden = !trae;
+    $("passport-open-line").hidden = !nativeOpen;
+    if ($("passport-open-text")) {
+      $("passport-open-text").textContent = trae
+        ? "恢复后自动用 TRAE 打开工作区"
+        : cursor
+          ? "恢复后自动用 Cursor 打开工作区"
+          : "恢复后自动用 Antigravity 打开工作区";
+    }
+    if ($("passport-open-tip")) {
+      $("passport-open-tip").title = trae
+        ? "勾选后会在生成工作区后请求 TRAE 打开该独立工作区文件夹；同一工作区 10 分钟内只触发一次。"
+        : "仅打开隔离工作区文件夹，不会恢复或创建原生聊天窗口/会话；同一工作区 10 分钟内只触发一次。";
+    }
     const armLine = $("passport-arm-hooks-line");
     if (armLine) armLine.hidden = !trae;
     const repoTitle = $("passport-repo-title");
     if (repoTitle) {
-      repoTitle.innerHTML = '目标项目目录（必选） <span class="help-tip" title="三端接手需要指向包含项目源码的真实项目目录；优先使用 Git 仓库，无 Git 时复制完整源码到独立工作区。">?</span>';
+      repoTitle.innerHTML = '目标项目目录（必选） <span class="help-tip" title="接手需要指向包含项目源码的真实项目目录；优先使用 Git 仓库，无 Git 时复制完整源码到独立工作区。">?</span>';
     }
     const outTitle = $("passport-out-title");
     if (outTitle) {
@@ -1530,38 +1621,61 @@
     }
     $("passport-repo").placeholder = "选择真实项目目录（优先 Git 仓库）";
     if (S.enhanceHelpTips) S.enhanceHelpTips($("passport-tool-card") || document);
-    const targetLabel = trae ? "TRAE" : claude ? "Claude Code" : codex ? "Codex" : "仅导出交接材料";
+    const targetLabel = trae
+      ? "TRAE"
+      : claude
+        ? "Claude Code"
+        : cursor
+          ? "Cursor"
+          : antigravity
+            ? "Antigravity"
+            : codex
+              ? "Codex"
+              : "仅导出交接材料";
     const actionLabel = generic
       ? "仅导出交接材料"
       : trae
         ? "生成 TRAE 工作区"
         : claude
           ? "生成 Claude 工作区"
-          : "新建 Codex 线程";
+          : cursor
+            ? "生成 Cursor 工作区"
+            : antigravity
+              ? "生成 Antigravity 工作区"
+              : "新建 Codex 线程";
     $("btn-passport-attach").textContent = actionLabel;
     const hints = {
-      generic: "仅导出交接材料：不打开 TRAE / Claude / Codex，只把接手上下文写成文件。三端接手请选择 TRAE / Claude / Codex 并指定真实项目目录。",
+      generic: "仅导出交接材料：不打开任何 Agent，只把接手上下文写成文件。需要继续开发请选择目标工具并指定真实项目目录。",
       trae_repo: "TRAE 项目工作区：代码项目优先恢复独立工作区；无 Git 但含完整源码的项目使用完整项目快照复制到独立工作区；写入接手规则、历史检索连接与入口文件，可选一次性接手提示。不会自动创建聊天会话。",
       claude_repo: "Claude Code 项目工作区：代码项目优先恢复独立工作区；无 Git 但含完整源码的项目使用完整项目快照复制到独立工作区；写入 CLAUDE.md 入口与历史检索连接。不会自动创建原生会话。",
+      cursor_repo: "Cursor 项目工作区：代码项目优先恢复独立工作区；无 Git 但含完整源码的项目使用完整项目快照复制到独立工作区；写入 .cursor/rules/agenttransfer-handoff.mdc 与 .cursor/mcp.json。不会恢复或创建原生聊天会话。",
+      antigravity_repo: "Antigravity 项目工作区：代码项目优先恢复独立工作区；无 Git 但含完整源码的项目使用完整项目快照复制到独立工作区；写入 .agents/rules/agenttransfer_handoff.md、GEMINI.md 受管块与 .agents/agenttransfer-mcp.json。不会恢复或创建原生聊天窗口。",
       codex_repo: "Codex 项目线程（实验性）：以所选真实项目目录为项目所在目录新建线程并注入历史；目录必须包含项目源码；不会自动打开 Codex 窗口。",
-      missing_repo: "三端接手必须选择包含项目源码的真实项目目录；纯对话请在“会话中心”查看、搜索或归档，不再生成仅含交接材料的普通工作区。",
+      missing_repo: "接手必须选择包含项目源码的真实项目目录；纯对话请在“会话中心”查看、搜索或归档，不再生成仅含交接材料的普通工作区。",
     };
     const hintKey = generic
       ? "generic"
-      : trae
-        ? (hasRepo ? "trae_repo" : "missing_repo")
-        : claude
-          ? (hasRepo ? "claude_repo" : "missing_repo")
-          : (hasRepo ? "codex_repo" : "missing_repo");
+      : workspace
+        ? (hasRepo
+          ? (trae ? "trae_repo" : claude ? "claude_repo" : cursor ? "cursor_repo" : "antigravity_repo")
+          : "missing_repo")
+        : (hasRepo ? "codex_repo" : "missing_repo");
     $("passport-attach-hint").textContent = hints[hintKey];
     let previewText = "";
     if (generic) {
       previewText = out
         ? `输出目录：${out}\n仅导出交接材料（写文件），不打开任何 Agent。`
         : "请选择空的输出目录：交接材料会直接写到该目录。";
-    } else if (trae || claude) {
+    } else if (workspace) {
+      const writes = trae
+        ? "规则 / 历史检索连接 / 接手提示入口"
+        : claude
+          ? "CLAUDE.md / 历史检索连接入口"
+          : cursor
+            ? ".cursor/rules/agenttransfer-handoff.mdc / .cursor/mcp.json / 材料目录"
+            : ".agents/rules/agenttransfer_handoff.md / GEMINI.md 受管块 / .agents/agenttransfer-mcp.json / 材料目录";
       previewText = hasRepo
-        ? `目标：${targetLabel} 项目工作区\n代码项目目录：${repo}\n独立工作区根目录：${root || "代码项目旁的 agentpassport-workspaces"}\n代码项目：优先使用独立工作区；无 Git 完整源码项目：使用完整项目快照复制到独立工作区。\n将写入：项目代码副本/独立工作区、交接材料、${trae ? "规则 / 历史检索连接 / 接手提示入口" : "CLAUDE.md / 历史检索连接入口"}与接手报告。`
+        ? `目标：${targetLabel} 项目工作区\n代码项目目录：${repo}\n独立工作区根目录：${root || "代码项目旁的 agentpassport-workspaces"}\n代码项目：优先使用独立工作区；无 Git 完整源码项目：使用完整项目快照复制到独立工作区。\n将写入：项目代码副本/独立工作区、交接材料、${writes}与接手报告。`
         : `目标：${targetLabel} 项目工作区\n必须选择包含项目源码的真实项目目录（优先 Git 仓库）；不会生成仅包含交接材料的普通工作区。`;
     } else if (codex) {
       previewText = hasRepo
@@ -1582,6 +1696,10 @@
         noteText = [hookNote].filter(Boolean).join(" ");
       } else if (claude) {
         noteText = "工作区会用 CLAUDE.md 指引新会话先阅读 @AGENTTRANSFER_HANDOFF.md；Claude 内仍需你新建会话。";
+      } else if (cursor) {
+        noteText = "工作区会写入 .cursor/rules/agenttransfer-handoff.mdc 与 .cursor/mcp.json；在 Cursor 中新建对话即可继续。不会恢复或创建原生聊天会话。";
+      } else if (antigravity) {
+        noteText = "工作区会写入 .agents/rules/agenttransfer_handoff.md、GEMINI.md 受管块与 .agents/agenttransfer-mcp.json；在 Antigravity 中新建对话即可继续。不会恢复或创建原生聊天窗口。";
       } else if (codex) {
         noteText = "实验性限制：新建的线程不是原会话；注入历史项不可回读、不会重放工具调用。";
       }
@@ -1737,9 +1855,12 @@
     if (more && (source === "paste" || source === "legacy")) more.open = true;
     $("detach-claude").hidden = source !== "claude";
     $("detach-codex").hidden = source !== "codex";
+    if ($("detach-cursor")) $("detach-cursor").hidden = source !== "cursor";
+    if ($("detach-antigravity")) $("detach-antigravity").hidden = source !== "antigravity";
     if ($("detach-legacy")) $("detach-legacy").hidden = source !== "legacy";
     $("detach-trae").hidden = source !== "trae";
     $("detach-paste").hidden = source !== "paste";
+    updateDetachFilterBadge(source);
     const pasteMode = source === "paste";
     const legacyMode = source === "legacy";
     const hideProject = pasteMode || legacyMode;
@@ -1782,7 +1903,11 @@
           ? "TRAE 只交出已自动采集的会话；没有采集记录时不会静默降级。"
           : (source === "paste"
             ? "读不到本机会话时用粘贴兜底；粘贴内容会标记为未核验。"
-            : "可勾选同一项目下的多个会话（一次一个交接包）、选择保存位置后开始；同一会话不能同时生成两份交接包。"));
+            : (source === "cursor"
+              ? "只读提取 Cursor 本地会话；可勾选同一项目下多个会话合并生成一个交接包。"
+              : (source === "antigravity"
+                ? "只读提取 Antigravity 本地会话；已过滤后台子代理与执行记录，可勾选同一项目下多个会话合并生成一个交接包。"
+                : "可勾选同一项目下的多个会话（一次一个交接包）、选择保存位置后开始；同一会话不能同时生成两份交接包。"))));
     }
     syncTraeMirror();
     syncCaptureGate();
@@ -1820,7 +1945,13 @@
 
   function detachSessionTable(source) {
     if (source === "trae") return $("detach-trae-table");
-    return $(source === "claude" ? "detach-claude-table" : "detach-codex-table");
+    const id = {
+      claude: "detach-claude-table",
+      codex: "detach-codex-table",
+      cursor: "detach-cursor-table",
+      antigravity: "detach-antigravity-table",
+    }[source] || "detach-codex-table";
+    return $(id);
   }
 
   const TITLE_SOURCE_LABELS = {
@@ -1830,6 +1961,10 @@
     name_field: "Codex 会话名称",
     title_field: "Codex 会话标题",
     preview_field: "首条消息回退",
+    composer_name: "Cursor 会话名称",
+    workspace_title: "Cursor 工作区标题",
+    summary_title: "Antigravity 会话标题",
+    first_message: "首条用户消息摘要",
   };
   const FALLBACK_TITLE_SOURCES = { first_message: true, preview_field: true, none: true };
 
@@ -1925,7 +2060,7 @@
   function clearDetachSelection(source) {
     S.detach.selected = [];
     updateDetachSelectionUi(source || detachSource());
-    if (source === "claude" || source === "codex") {
+    if (source !== "trae" && source !== "paste") {
       $("detach-hint").textContent = "已清除选择；重新勾选会话后再生成交接包。";
     } else if (source === "trae") {
       $("detach-hint").textContent = "已清除选择；重新勾选已采集会话后再生成交接包。";
@@ -2027,7 +2162,7 @@
           selected.forEach((entry) => {
             const item = findDetachSession(source, entry.session_id);
             if (item) {
-              records += Number(item.records || 0);
+              records += Number(item.records != null ? item.records : (item.record_count || 0));
               tools += Number(item.tool_calls || 0);
             }
           });
@@ -2065,7 +2200,7 @@
             event.stopPropagation();
             S.detach.selected = S.detach.selected.filter((entry) => entry.session_id !== button.dataset.session);
             updateDetachSelectionUi(source);
-            if (source === "claude" || source === "codex") {
+            if (source !== "trae" && source !== "paste") {
               $("detach-hint").textContent = S.detach.selected.length
                 ? `已选 ${S.detach.selected.length} 条同一项目会话。点下方“生成交接包”即可。`
                 : "已清除选择；重新勾选会话后再生成交接包。";
@@ -2087,7 +2222,7 @@
         if (row) row.classList.toggle("session-picked", checked);
       });
     }
-    if (selected.length && (source === "claude" || source === "codex")) {
+    if (selected.length && source !== "trae" && source !== "paste") {
       const titles = selected.slice(0, 4).map((entry) => entry.label || entry.session_id).join("、");
       $("detach-hint").textContent = `已选 ${selected.length} 条同一项目会话：${titles}${selected.length > 4 ? " 等" : ""}。点下方“生成交接包”即可。`;
     }
@@ -2114,7 +2249,7 @@
   function detachGroupItems(source, groupKey) {
     const showHidden = !!S.detach.showHidden[source];
     return (S.detach.sessions[source] || []).filter((item) => {
-      if (source === "codex" && !showHidden && item.visible === false) return false;
+      if (detachNoisySource(source) && !showHidden && item.visible === false) return false;
       return detachGroupOf(source, item).key === groupKey;
     });
   }
@@ -2206,28 +2341,17 @@
     const allSessions = (data && data.sessions) || [];
     S.detach.sessions[source] = allSessions;
     const isCodex = source === "codex";
-    const hiddenRows = isCodex ? allSessions.filter((item) => item.visible === false) : [];
+    const noisy = detachNoisySource(source);
+    const hiddenRows = noisy ? allSessions.filter((item) => item.visible === false) : [];
     const showHidden = !!S.detach.showHidden[source];
-    const sessions = isCodex && !showHidden ? allSessions.filter((item) => item.visible !== false) : allSessions;
+    const sessions = noisy && !showHidden ? allSessions.filter((item) => item.visible !== false) : allSessions;
     const validIds = new Set(allSessions.map((item) => item.session_id));
     S.detach.selected = S.detach.selected.filter((entry) => validIds.has(entry.session_id));
-    const filterBadge = $("detach-filter-badge");
-    if (filterBadge) {
-      if (hiddenRows.length && !showHidden) {
-        filterBadge.hidden = false;
-        filterBadge.textContent = `已过滤 ${hiddenRows.length} 条后台子代理`;
-      } else if (hiddenRows.length && showHidden) {
-        filterBadge.hidden = false;
-        filterBadge.textContent = `已显示全部 · 含 ${hiddenRows.length} 条后台子代理`;
-      } else {
-        filterBadge.hidden = true;
-        filterBadge.textContent = "";
-      }
-    }
-    const filterBox = $("codex-session-filter");
+    if (source === S.detach.source) updateDetachFilterBadge(source);
+    const filterBox = $(source + "-session-filter");
     if (filterBox) {
-      filterBox.hidden = !isCodex || (!hiddenRows.length && !allSessions.length);
-      const summary = $("codex-session-summary");
+      filterBox.hidden = !noisy || (!hiddenRows.length && !allSessions.length);
+      const summary = $(source + "-session-summary");
       if (summary) {
         if (hiddenRows.length) {
           const visibleCount = allSessions.length - hiddenRows.length;
@@ -2238,7 +2362,7 @@
           summary.textContent = `找到 ${allSessions.length} 条记录（可见 ${allSessions.length} 条）`;
         }
       }
-      const toggle = $("codex-show-hidden");
+      const toggle = $(source + "-show-hidden");
       if (toggle) toggle.checked = showHidden;
     }
     const groupMap = new Map();
@@ -2250,10 +2374,10 @@
       groupMap.get(group.key).sessions.push(item);
     });
     let groups = Array.from(groupMap.values());
-    if (isCodex) {
+    if (isCodex || source === "cursor" || source === "antigravity") {
       groups.sort((a, b) => {
-        if (a.label === "未归组" && b.label !== "未归组") return 1;
-        if (b.label === "未归组" && a.label !== "未归组") return -1;
+        if ((a.label === "未归组" || a.label === "未关联项目") && b.label !== a.label) return 1;
+        if ((b.label === "未归组" || b.label === "未关联项目") && a.label !== b.label) return -1;
         if (a.order !== b.order) return a.order - b.order;
         return a.label.localeCompare(b.label, "zh-CN");
       });
@@ -2318,7 +2442,7 @@
           `${titleCell}${projectCell}` +
           `<td class="mono">${esc(item.session_id)}</td>` +
           `<td>${esc(fmtTime(item.updated_at))}</td>` +
-          `<td>${esc(String(item.records == null ? "—" : item.records))}</td>` +
+          `<td>${esc(String((item.records != null ? item.records : item.record_count) == null ? "—" : (item.records != null ? item.records : item.record_count)))}</td>` +
           `<td>${esc(String(item.tool_calls == null ? "—" : item.tool_calls))}</td>` +
           (isCodex ? `<td><span class="pill ${item.rollout_available ? "neutral" : "bad"}">${esc(rollout)}</span></td>` : "") +
           `</tr>`
@@ -2646,6 +2770,39 @@
         note.hidden = true;
       }
       renderDetachSessions("codex", data);
+    } else if (source === "cursor" || source === "antigravity") {
+      const homeInput = $(detachHomeInputId(source));
+      if (homeInput && !homeInput.value.trim() && data.home) homeInput.value = data.home;
+      if (source === "cursor" && $("detach-cursor-cli-home") && !$("detach-cursor-cli-home").value.trim() && data.cursor_cli_home) {
+        $("detach-cursor-cli-home").value = data.cursor_cli_home;
+      }
+      const limits = (data.limitations || []).filter((item) => typeof item === "string");
+      const techLimits = $("detach-" + source + "-limitations");
+      if (techLimits) {
+        techLimits.innerHTML = limits.length
+          ? "<b>来源限制：</b>" + limits.slice(0, 8).map((item) => `<div>${esc(item)}</div>`).join("")
+          : "只读读取本地会话文件，不修改源存储；未能记录的系统提示词保持 missing。";
+      }
+      const note = $("detach-" + source + "-note");
+      if (note) {
+        note.className = "warn-line";
+        if (data.available === false) {
+          note.hidden = false;
+          note.innerHTML = "<b>来源不可用：</b>" + ((limits.length ? limits : ["没有找到本地会话目录。"]).slice(0, 6).map((item) => `<div>${esc(item)}</div>`).join(""));
+        } else if (source === "cursor" && data.source_layer === "agent_transcripts_jsonl") {
+          note.hidden = false;
+          note.className = "note-line info";
+          note.innerHTML = "<b>回退来源：</b>当前读取 Cursor CLI agent-transcripts JSONL，保真度会如实标记 source_layer=agent_transcripts_jsonl。";
+        } else if (source === "antigravity" && data.summary_db_found === false) {
+          note.hidden = false;
+          note.className = "note-line info";
+          note.innerHTML = "<b>回退来源：</b>未找到 conversation_summaries.db，按 brain 目录 transcript 枚举（summary_db_missing）。";
+        } else {
+          note.hidden = true;
+          note.innerHTML = "";
+        }
+      }
+      renderDetachSessions(source, data);
     }
     updateDetachSelectionUi(source);
   }
@@ -2661,6 +2818,14 @@
         if (home) body.codex_home = home;
         const zstd = $("detach-zstd").value.trim();
         if (zstd) body.zstd = zstd;
+      } else if (source === "cursor") {
+        const home = $("detach-cursor-home").value.trim();
+        if (home) body.cursor_home = home;
+        const cli = $("detach-cursor-cli-home").value.trim();
+        if (cli) body.cursor_cli_home = cli;
+      } else if (source === "antigravity") {
+        const home = $("detach-antigravity-home").value.trim();
+        if (home) body.antigravity_home = home;
       } else if (source === "trae") {
         const repo = $("detach-trae-repo").value.trim();
         if (repo) body.repo = repo;
@@ -2682,7 +2847,7 @@
       } else {
         renderDetachEnv(source, data);
         const allRows = data.sessions || [];
-        const visibleRows = source === "codex" ? allRows.filter((item) => item.visible !== false).length : allRows.length;
+        const visibleRows = detachNoisySource(source) ? allRows.filter((item) => item.visible !== false).length : allRows.length;
         const hiddenRows = allRows.length - visibleRows;
         toast("已刷新 " + source + " 会话（可见 " + visibleRows + " 条" + (hiddenRows ? "，隐藏 " + hiddenRows + " 条" : "") + "）");
       }
@@ -2694,9 +2859,12 @@
           note.innerHTML = `<b>读取 TRAE 采集状态失败：</b>${esc(error.code || "error")} · ${esc(error.message)}`;
         }
       } else {
-        const note = $(source === "claude" ? "detach-claude-note" : "detach-codex-note");
-        note.hidden = false;
-        note.innerHTML = `<b>探测失败：</b>${esc(error.code || "error")} · ${esc(error.message)}`;
+        const note = $("detach-" + source + "-note") || $(source === "claude" ? "detach-claude-note" : "detach-codex-note");
+        if (note) {
+          note.className = "warn-line";
+          note.hidden = false;
+          note.innerHTML = `<b>探测失败：</b>${esc(error.code || "error")} · ${esc(error.message)}`;
+        }
       }
     }
   }
@@ -3368,13 +3536,20 @@
     };
     S.detach.lastAttemptOpts = opts;
     if (source === "trae") body.trae_mode = traeMode;
-    if (S.detach.selected.length && (source === "claude" || source === "codex" || traeCollected)) {
+    if (S.detach.selected.length && (source === "claude" || source === "codex" || source === "cursor" || source === "antigravity" || traeCollected)) {
       body.session_id = S.detach.selected[0].session_id;
       body.session_ids = S.detach.selected.map((entry) => entry.session_id);
     }
     if (source === "claude" && $("detach-claude-home").value.trim()) body.claude_home = $("detach-claude-home").value.trim();
     if (source === "codex" && $("detach-codex-home").value.trim()) body.codex_home = $("detach-codex-home").value.trim();
     if (source === "codex" && $("detach-zstd").value.trim()) body.zstd = $("detach-zstd").value.trim();
+    if (source === "cursor") {
+      if ($("detach-cursor-home").value.trim()) body.cursor_home = $("detach-cursor-home").value.trim();
+      if ($("detach-cursor-cli-home").value.trim()) body.cursor_cli_home = $("detach-cursor-cli-home").value.trim();
+    }
+    if (source === "antigravity" && $("detach-antigravity-home").value.trim()) {
+      body.antigravity_home = $("detach-antigravity-home").value.trim();
+    }
     if (source === "legacy") body.bundle = $("detach-bundle").value.trim();
     if (source === "paste") body.paste_text = $("detach-paste-text").value;
     if (source !== "paste" && source !== "legacy") {
@@ -3517,12 +3692,29 @@
     });
     $("btn-pick-claude-home").addEventListener("click", () => pickDirectory("claude_home", "detach-claude-home"));
     $("btn-pick-codex-home").addEventListener("click", () => pickDirectory("codex_home", "detach-codex-home"));
+    if ($("btn-pick-cursor-home")) $("btn-pick-cursor-home").addEventListener("click", () => pickDirectory("cursor_home", "detach-cursor-home"));
+    if ($("btn-pick-cursor-cli-home")) $("btn-pick-cursor-cli-home").addEventListener("click", () => pickDirectory("cursor_cli_home", "detach-cursor-cli-home"));
+    if ($("btn-pick-antigravity-home")) $("btn-pick-antigravity-home").addEventListener("click", () => pickDirectory("antigravity_home", "detach-antigravity-home"));
     $("btn-refresh-claude").addEventListener("click", () => refreshDetachEnv("claude"));
     $("btn-refresh-codex").addEventListener("click", () => refreshDetachEnv("codex"));
+    if ($("btn-refresh-cursor")) $("btn-refresh-cursor").addEventListener("click", () => refreshDetachEnv("cursor"));
+    if ($("btn-refresh-antigravity")) $("btn-refresh-antigravity").addEventListener("click", () => refreshDetachEnv("antigravity"));
     $("codex-show-hidden").addEventListener("change", (event) => {
       S.detach.showHidden.codex = !!event.target.checked;
       renderDetachSessions("codex", S.detach.env.codex || { sessions: S.detach.sessions.codex || [] });
     });
+    if ($("cursor-show-hidden")) {
+      $("cursor-show-hidden").addEventListener("change", (event) => {
+        S.detach.showHidden.cursor = !!event.target.checked;
+        renderDetachSessions("cursor", S.detach.env.cursor || { sessions: S.detach.sessions.cursor || [] });
+      });
+    }
+    if ($("antigravity-show-hidden")) {
+      $("antigravity-show-hidden").addEventListener("change", (event) => {
+        S.detach.showHidden.antigravity = !!event.target.checked;
+        renderDetachSessions("antigravity", S.detach.env.antigravity || { sessions: S.detach.sessions.antigravity || [] });
+      });
+    }
     $("btn-pick-detach-zstd").addEventListener("click", () => pickFile("zstd", "detach-zstd"));
     $("btn-pick-detach-out").addEventListener("click", () => pickDirectory("detach_out", "detach-out"));
     $("btn-pick-detach-repo").addEventListener("click", () => pickDirectory("detach_repo", "detach-repo"));
@@ -3703,7 +3895,13 @@
     let pathForCopy = "";
     let command = "";
     if (ctx.workspace) {
-      const label = report.target === "trae_workspace" ? "TRAE" : "Claude";
+      const label = report.target === "trae_workspace"
+        ? "TRAE"
+        : report.target === "claude_workspace"
+          ? "Claude"
+          : report.target === "cursor_workspace"
+            ? "Cursor"
+            : "Antigravity";
       title = plain
         ? `${label} 旧版普通工作区（仅交接材料，不包含项目源码）`
         : fileSnapshot
@@ -3746,20 +3944,34 @@
         detail += traeOpen.opened
           ? `TRAE 工作区：<b>已请求 TRAE 打开</b>（${esc(traeOpen.mode || "trae_gui")}）<br>`
           : `TRAE 工作区打开失败：<code>${esc(traeOpen.error || traeOpen.reason || "unknown")}</code><br>`;
+      } else if ((report.target === "cursor_workspace" || report.target === "antigravity_workspace") && traeOpen.requested) {
+        const toolName = report.target === "cursor_workspace" ? "Cursor" : "Antigravity";
+        detail += traeOpen.opened
+          ? `${toolName} 工作区：<b>已请求打开工作区文件夹</b>（${esc(traeOpen.mode || "gui")}；未创建原生聊天会话）<br>`
+          : `${toolName} 工作区打开失败：<code>${esc(traeOpen.error || traeOpen.reason || "unknown")}</code><br>`;
       }
-      hint = report.target === "trae_workspace"
-        ? (plain
-          ? "这是旧版普通工作区，仅保留资料，不再作为 TRAE 项目打开；请重新选择真实项目目录完成三端接手。"
+      if (report.target === "trae_workspace") {
+        hint = plain
+          ? "这是旧版普通工作区，仅保留资料，不再作为 TRAE 项目打开；请重新选择真实项目目录完成接手。"
           : (traeOpen.opened
             ? "已自动用 TRAE 打开该工作区窗口；若 TRAE 已在运行，可能会新建一个窗口。请在该窗口新建会话；若已开启自动采集，请先信任项目自动采集。"
-            : "下一步：点击“在 TRAE 中打开工作区”（或手动在 TRAE 中打开该文件夹），再新建会话；若已开启自动采集，请先信任项目自动采集。"))
-        : (plain
-          ? "这是旧版普通工作区及既有 Claude 项目登记，仅保留资料，不会重新登记为 Claude 项目；请重新选择真实项目目录完成三端接手。"
+            : "下一步：点击“在 TRAE 中打开工作区”（或手动在 TRAE 中打开该文件夹），再新建会话；若已开启自动采集，请先信任项目自动采集。");
+      } else if (report.target === "claude_workspace") {
+        hint = plain
+          ? "这是旧版普通工作区及既有 Claude 项目登记，仅保留资料，不会重新登记为 Claude 项目；请重新选择真实项目目录完成接手。"
           : (claudeDesktop.status === "registered"
             ? (claudeDesktop.desktop_app_running
               ? `已登记到 Claude 桌面端项目列表「${claudeDesktop.name || ""}」，但检测到 Claude 桌面端正在运行：请完全退出 Claude 桌面端（含托盘）后重新打开查看；若仍未出现，请先退出 Claude 桌面端，再点“用精简上下文重新接手”重新登记后打开 Claude。`
               : `已登记到 Claude 桌面端项目列表「${claudeDesktop.name || ""}」：请打开 Claude 桌面端，在项目/空间列表中打开该工作区并新建会话；CLAUDE.md 会引导读取 @AGENTTRANSFER_HANDOFF.md。`)
-            : "下一步：在 Claude Desktop 中打开该工作区并新建会话；若项目列表中没有出现，请完全退出并重启 Claude 桌面端，或手动打开该工作区文件夹。CLAUDE.md 会引导读取 @AGENTTRANSFER_HANDOFF.md。"));
+            : "下一步：在 Claude Desktop 中打开该工作区并新建会话；若项目列表中没有出现，请完全退出并重启 Claude 桌面端，或手动打开该工作区文件夹。CLAUDE.md 会引导读取 @AGENTTRANSFER_HANDOFF.md。");
+      } else if (report.target === "cursor_workspace" || report.target === "antigravity_workspace") {
+        const toolName = report.target === "cursor_workspace" ? "Cursor" : "Antigravity";
+        hint = plain
+          ? "这是旧版普通工作区，仅保留资料；请重新选择真实项目目录完成接手。"
+          : (traeOpen.opened
+            ? `已自动用 ${toolName} 打开该工作区文件夹；请在 ${toolName} 中新建对话继续开发（不会恢复或创建原生聊天会话）。`
+            : `下一步：点击“在 ${toolName} 中打开工作区”（或手动在 ${toolName} 中打开该文件夹），再新建对话继续开发；不会恢复或创建原生聊天会话。`);
+      }
       if (fileSnapshot) hint += " 注意：源项目没有 Git 基线，工作区由完整项目快照复制生成，未恢复 Git 现场。";
     } else if (ctx.codex) {
       title = codexCreated
@@ -3815,13 +4027,27 @@
       openTraeWorkspace.classList.add("primary");
       openTraeWorkspace.classList.remove("ghost");
     }
+    const openCursorWorkspace = $("btn-open-cursor-workspace");
+    if (openCursorWorkspace) {
+      openCursorWorkspace.hidden = !(ctx.workspace && report.target === "cursor_workspace" && !plain && openPath);
+      openCursorWorkspace.classList.add("primary");
+      openCursorWorkspace.classList.remove("ghost");
+    }
+    const openAntigravityWorkspace = $("btn-open-antigravity-workspace");
+    if (openAntigravityWorkspace) {
+      openAntigravityWorkspace.hidden = !(ctx.workspace && report.target === "antigravity_workspace" && !plain && openPath);
+      openAntigravityWorkspace.classList.add("primary");
+      openAntigravityWorkspace.classList.remove("ghost");
+    }
     const folderButton = $("btn-open-attach-folder");
     if (folderButton) {
-      const traeIsPrimary = openTraeWorkspace && !openTraeWorkspace.hidden;
-      folderButton.classList.toggle("primary", !traeIsPrimary);
-      folderButton.classList.toggle("ghost", !!traeIsPrimary);
+      const nativeIsPrimary = [openTraeWorkspace, openCursorWorkspace, openAntigravityWorkspace]
+        .some((button) => button && !button.hidden);
+      folderButton.classList.toggle("primary", !nativeIsPrimary);
+      folderButton.classList.toggle("ghost", nativeIsPrimary);
     }
     S.attachDestination = {
+      target: report.target || "",
       path: openPath,
       pathLabel: pathForCopy,
       threadId: threadId,
@@ -3830,18 +4056,19 @@
   }
 
   function renderPassportAttach(report) {
-    const workspace = report.target === "trae_workspace" || report.target === "claude_workspace";
+    const workspace = report.target === "trae_workspace" || report.target === "claude_workspace" || report.target === "cursor_workspace" || report.target === "antigravity_workspace";
     const codex = report.target === "codex_thread";
+    const targetName = { trae_workspace: "TRAE", claude_workspace: "Claude", cursor_workspace: "Cursor", antigravity_workspace: "Antigravity" }[report.target] || "项目";
     const materialsPath = report.materials_dir || (typeof report.materials === "string" ? report.materials : "");
     const plain = workspace && report.workspace_mode === "plain";
     const fileSnapshot = workspace && report.workspace_mode === "file_snapshot";
     const workspaceTitle = plain
       ? "旧版普通工作区（仅交接材料，不包含项目源码）"
       : fileSnapshot
-        ? (report.target === "claude_workspace" ? "Claude 项目工作区已生成（完整项目快照复制）" : "TRAE 项目工作区已生成（完整项目快照复制）")
-        : report.target === "claude_workspace"
-          ? "Claude 项目工作区已生成（Git 隔离工作树）"
-          : report.target === "trae_workspace" ? "TRAE 项目工作区已生成（Git 隔离工作树）" : "上下文材料已生成";
+        ? `${targetName} 项目工作区已生成（完整项目快照复制）`
+        : workspace
+          ? `${targetName} 项目工作区已生成（Git 隔离工作树）`
+          : "上下文材料已生成";
     const codexCreated = !!(report.native_session_created || (report.native_thread || {}).created);
     const pillText = codex
       ? (codexCreated ? "Codex 新线程已创建" : "Codex 新线程未完成")
@@ -3852,7 +4079,7 @@
       (codex && !codexCreated) || plain ? "warn" : "ok",
       codex ? (codexCreated ? "新线程已创建" : "新线程未完成") : (plain ? "旧版普通工作区（保留）" : "已生成 · " + report.target),
     );
-    renderAttachDestination(report, { workspace, codex, codexCreated, materialsPath, fileSnapshot });
+    renderAttachDestination(report, { workspace, codex, codexCreated, materialsPath, fileSnapshot, target: report.target || "" });
     const env = report.env || null;
     renderPassportEnv(env);
     if (Array.isArray(report.missing_layers)) renderMissingLayers(report.missing_layers);
@@ -3888,6 +4115,8 @@
     }
     const mcp = (report.host_integrations || {}).trae_mcp;
     const claudeIntegration = report.claude_integration || null;
+    const cursorIntegration = report.cursor_integration || null;
+    const antigravityIntegration = report.antigravity_integration || null;
     if (workspace) {
       rows.push([plain ? "旧版普通工作区" : fileSnapshot ? "完整项目快照隔离工作区" : "Git 隔离工作区", report.workspace]);
       rows.push(["材料目录", materialsPath]);
@@ -3918,6 +4147,22 @@
           `${claudeIntegration.written ? "已写入" : (claudeIntegration.reason || "无需写入")} · ${claudeIntegration.config_path || ""}`,
         ]);
         if (claudeIntegration.backup) rows.push(["Claude MCP 备份", claudeIntegration.backup]);
+      }
+      if (cursorIntegration) {
+        rows.push([
+          "Cursor MCP",
+          `${cursorIntegration.written ? "已写入" : (cursorIntegration.reason || cursorIntegration.status || "无需写入")} · ${cursorIntegration.config_path || ""}`,
+        ]);
+        if (cursorIntegration.backup) rows.push(["Cursor MCP 备份", cursorIntegration.backup]);
+        if (cursorIntegration.sidecar) rows.push(["Cursor MCP 记录", cursorIntegration.sidecar]);
+      }
+      if (antigravityIntegration) {
+        rows.push([
+          "Antigravity 工作区 MCP",
+          `${antigravityIntegration.written ? "已写入" : (antigravityIntegration.reason || antigravityIntegration.status || "无需写入")} · ${antigravityIntegration.config_path || ""}`,
+        ]);
+        if (antigravityIntegration.backup) rows.push(["Antigravity MCP 备份", antigravityIntegration.backup]);
+        if (antigravityIntegration.sidecar) rows.push(["Antigravity MCP 记录", antigravityIntegration.sidecar]);
       }
       const claudeDesktop = report.target === "claude_workspace" ? (report.claude_desktop || null) : null;
       if (claudeDesktop) {
@@ -3958,9 +4203,11 @@
           if (hooks.note) rows.push(["自动采集说明", hooks.note]);
         }
       }
-      if (report.open && report.target === "trae_workspace") {
+      if (report.open && (report.target === "trae_workspace" || report.target === "cursor_workspace" || report.target === "antigravity_workspace")) {
         rows.push(["打开工作区", report.open.requested
-          ? (report.open.opened ? `已请求并打开（${report.open.mode}）` : "已请求，未打开")
+          ? (report.open.opened
+            ? `已请求并打开（${report.open.mode}）${report.native_session ? "" : "；仅打开工作区，不恢复原生会话"}`
+            : `已请求，未打开（${report.open.error || report.open.reason || "unknown"}）`)
           : "未请求"]);
       }
       if (plain) {
@@ -4034,7 +4281,7 @@
     const warnings = report.warnings || [];
     const criticalWarnings = warnings.filter((item) => {
       const text = String(item || "");
-      return /^(env_missing|git_restore_failed|runtime_git_missing|messages_missing|messages_partial|message_truncated|context_missing|hooks_failed|mcp_error|open_failed|native_session_failed|claude.*failed|trae.*failed)/i.test(text);
+      return /^(env_missing|git_restore_failed|runtime_git_missing|messages_missing|messages_partial|message_truncated|context_missing|hooks_failed|mcp_error|open_failed|native_session_failed|claude.*failed|trae.*failed|cursor.*failed|antigravity.*failed)/i.test(text);
     });
     const normalWarnings = warnings.filter((item) => !criticalWarnings.includes(item));
     if (normalWarnings.length) {
@@ -4080,13 +4327,14 @@
     }
     $("passport-result-paths").hidden = false;
     $("passport-result-paths").textContent = paths.join("\n");
-    $("passport-mcp-actions").hidden = !(workspace && mcp);
+    const hasManagedMcp = !!(mcp || (report.target === "cursor_workspace" && cursorIntegration) || (report.target === "antigravity_workspace" && antigravityIntegration));
+    $("passport-mcp-actions").hidden = !(workspace && hasManagedMcp);
     $("passport-mcp-hint").textContent = "";
     if (workspace) {
       S.workspace = report.workspace;
       $("btn-run-workspace").disabled = false;
       $("workspace-check-hint").textContent = plain
-        ? "旧版普通工作区仅含交接材料，不再用于三端项目运行验收。"
+        ? "旧版普通工作区仅含交接材料，不再用于项目运行验收。"
         : fileSnapshot
           ? "将使用完整项目快照复制生成的隔离工作区运行（无 Git 基线）。"
           : "将使用 attach 的 Git 隔离工作区运行。";
@@ -4298,7 +4546,7 @@
     const button = $("btn-passport-reconnect");
     if (button) button.disabled = true;
     try {
-      const body = { context_options: contextPlanOptions() };
+      const body = { context_options: contextPlanOptions(), target: (S.passportAttach || {}).target || undefined };
       const data = await api("passport/context-reconnect", body);
       S.passportAttach = data;
       renderPassportAttach(data);
@@ -4368,7 +4616,9 @@
       const after = repaired.after || {};
       if (after.status === "ok") {
         report.host_integrations = report.host_integrations || {};
-        report.host_integrations.trae_mcp = repaired.configure || {};
+        if (report.target === "cursor_workspace") report.cursor_integration = repaired.configure || {};
+        else if (report.target === "antigravity_workspace") report.antigravity_integration = repaired.configure || {};
+        else report.host_integrations.trae_mcp = repaired.configure || {};
         renderPassportAttach(report);
         const afterCheck = after.check || {};
         const suffix = afterCheck.status === "ok"
@@ -4376,7 +4626,8 @@
           : afterCheck.status === "not_run"
             ? "（未运行自检：" + mcpCheckLabel(afterCheck) + "）"
             : "";
-        $("passport-mcp-hint").textContent = "已修复" + suffix + "（重载 TRAE 窗口后生效）";
+        const reloadName = report.target === "cursor_workspace" ? "Cursor" : report.target === "antigravity_workspace" ? "Antigravity" : "TRAE";
+        $("passport-mcp-hint").textContent = "已修复" + suffix + `（重载 ${reloadName} 窗口后生效）`;
       } else {
         $("passport-mcp-hint").textContent = "修复后仍异常：" + ((after.stale || []).join("、") || after.status);
       }
@@ -4403,6 +4654,14 @@
           : "未发现可移除配置";
       if (report.host_integrations && report.host_integrations.trae_mcp && result.status === "removed") {
         report.host_integrations.trae_mcp.status = "removed";
+      }
+      if (report.target === "cursor_workspace" && report.cursor_integration && result.status === "removed") {
+        report.cursor_integration.status = "removed";
+        report.cursor_integration.written = false;
+      }
+      if (report.target === "antigravity_workspace" && report.antigravity_integration && result.status === "removed") {
+        report.antigravity_integration.status = "removed";
+        report.antigravity_integration.written = false;
       }
     } catch (error) {
       $("passport-mcp-hint").textContent = "移除未完成：" + friendlyErrorInfo(error || {}).what;
@@ -4431,17 +4690,19 @@
       if (!repo) {
         showError(
           $("passport-attach-error"),
-          "三端接手只支持关联真实项目：请选择包含项目源码的项目目录（优先 Git 仓库）。纯对话请在“会话中心”查看、搜索或归档。",
+          "接手只支持关联真实项目：请选择包含项目源码的项目目录（优先 Git 仓库）。纯对话请在“会话中心”查看、搜索或归档。",
         );
         return;
       }
       body.repo = repo;
       const root = $("passport-root").value.trim();
       if (root) body.workspace_root = root;
-      if (target === "trae_workspace") {
+      if (target === "trae_workspace" || target === "cursor_workspace" || target === "antigravity_workspace") {
         body.open = $("passport-open").checked;
-        const arm = $("passport-arm-hooks");
-        if (arm && arm.checked) body.arm_trae_hooks = true;
+        if (target === "trae_workspace") {
+          const arm = $("passport-arm-hooks");
+          if (arm && arm.checked) body.arm_trae_hooks = true;
+        }
       }
     }
     const ctxOptions = contextPlanOptions();
@@ -5732,7 +5993,7 @@
     ]);
     $("export-next").innerHTML = `导出时先写临时文件，重新验包通过后才替换目标文件。可以把这个包交给 B，在同一个应用的“接手（B）”里打开。`;
     const project = (S.bundle && S.bundle.summary && S.bundle.summary.project) || "这个项目";
-    const labels = { claude: "Claude Code", codex: "Codex", trae: "TRAE", legacy: "会话", paste: "会话" };
+    const labels = { claude: "Claude Code", codex: "Codex", cursor: "Cursor", antigravity: "Antigravity", trae: "TRAE", legacy: "会话", paste: "会话" };
     S.giveSentence = `这是我在 ${labels[S.detach.source] || "会话"} 里做到一半的 ${project}，用 AgentTransfer 打开就能接着做。`;
     $("give-sentence").textContent = S.giveSentence;
     S.exportInfo = info;
@@ -6391,6 +6652,23 @@
         }
       });
     }
+    const bindNativeOpen = (id, endpoint, toolName) => {
+      const button = $(id);
+      if (!button) return;
+      button.addEventListener("click", async () => {
+        const path = S.attachDestination && S.attachDestination.path;
+        if (!path) return;
+        try {
+          await withBusy(`正在用 ${toolName} 打开工作区…`, () => api(endpoint, { workspace: path }));
+          toast(`已请求 ${toolName} 打开该工作区文件夹；仅打开工作区，不会恢复或创建原生聊天会话`);
+        } catch (error) {
+          const detail = error.detail || error.message || "未知错误";
+          toast(`打开 ${toolName} 工作区失败：` + detail, true);
+        }
+      });
+    };
+    bindNativeOpen("btn-open-cursor-workspace", "passport/open-cursor", "Cursor");
+    bindNativeOpen("btn-open-antigravity-workspace", "passport/open-antigravity", "Antigravity");
     $("btn-passport-mcp-inspect").addEventListener("click", inspectPassportMcp);
     $("btn-passport-mcp-remove").addEventListener("click", removePassportMcp);
     document.querySelectorAll("#b-steps .step").forEach((button) => {

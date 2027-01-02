@@ -57,6 +57,8 @@ RUNTIME_HIDDEN_IMPORTS = [
     "cryptography",
     "cryptography.hazmat.primitives.ciphers.aead",
     "codex_native",
+    "cursor_native",
+    "antigravity_native",
     "detach_jobs",
     "source_adapters",
     "draft_extract",

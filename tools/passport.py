@@ -32,8 +32,10 @@ TOOLS = Path(__file__).resolve().parent
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
+import antigravity_native as ag  # noqa: E402
 import at_common as atc  # noqa: E402
 import claude_native as cn  # noqa: E402
+import cursor_native as cu  # noqa: E402
 import detach_jobs as dj  # noqa: E402
 import draft_extract as dx  # noqa: E402
 import env_check as ec  # noqa: E402
@@ -138,7 +140,14 @@ POLICY_GUARD_MD_PATH = "policy/GUARD.md"
 POLICY_GUARD_UNAVAILABLE_PATH = "policy/guard.unavailable.json"
 RULE_STATUSES = ("active", "superseded", "abandoned", "unresolved")
 
-ATTACH_TARGETS = ("generic", "trae_workspace", "codex_thread", "claude_workspace")
+ATTACH_TARGETS = (
+    "generic",
+    "trae_workspace",
+    "claude_workspace",
+    "codex_thread",
+    "antigravity_workspace",
+    "cursor_workspace",
+)
 ATTACH_REPORT_NAME = "attach-report.json"
 
 # Only names are ever inspected. A few names are always listed with set=false
@@ -2113,7 +2122,7 @@ def write_memory_policy(
     )
     handoff_bytes = None
     overlay_summary = None
-    if source_kind in ("codex", "claude", "trae") and overlay_loaded is not None:
+    if source_kind in ("codex", "claude", "trae", "antigravity", "cursor") and overlay_loaded is not None:
         handoff = overlay_loaded["handoff"]
         handoff_bytes = overlay_loaded["handoff_bytes"]
         source = "overlay_handoff"
@@ -2293,7 +2302,7 @@ def write_memory_policy(
         }
     files += guard_files
 
-    if source_kind in ("codex", "claude") and overlay_loaded is not None:
+    if source_kind in ("codex", "claude", "trae", "antigravity", "cursor") and overlay_loaded is not None:
         guard_compiled = guard_result["status"] == "compiled"
         merged = ["task", "decisions", "evidence", "rules"]
         if guard_compiled:
@@ -2510,7 +2519,12 @@ def _attach_warnings(
         warnings.append("native_session_not_created")
         warnings.append(
             "workspace_only_attach"
-            if target in ("trae_workspace", "claude_workspace")
+            if target in (
+                "trae_workspace",
+                "claude_workspace",
+                "cursor_workspace",
+                "antigravity_workspace",
+            )
             else "generic_context_only"
         )
     if not source_model.get("known"):
@@ -2522,7 +2536,12 @@ def _attach_warnings(
     if identity and identity.get("remote_match") is False:
         warnings.append("remote_mismatch")
     if open_result and open_result.get("requested") and not open_result.get("opened"):
-        warnings.append("trae_open_failed")
+        if target == "trae_workspace":
+            warnings.append("trae_open_failed")
+        elif target == "cursor_workspace":
+            warnings.append("cursor_open_failed")
+        elif target == "antigravity_workspace":
+            warnings.append("antigravity_open_failed")
     return list(dict.fromkeys(warnings))
 
 
@@ -4296,6 +4315,599 @@ def attach_claude_workspace(
         raise
     finally:
         at.release_apply_lock(lock_path, lock_held)
+
+
+def open_cursor_workspace(workspace: Path, *, cursor_bin: str | None = None) -> dict:
+    """Try to open a folder in Cursor; never creates or restores a chat session."""
+    workspace = Path(workspace)
+    found = cu.detect_cursor_cli(cursor_bin)
+    result = {
+        "requested": True,
+        "opened": False,
+        "mode": "none",
+        "workspace": str(workspace),
+        "native_session": False,
+    }
+    if not workspace.is_dir():
+        result["error"] = "workspace_missing"
+        result["note"] = "Cursor 工作区目录不存在。"
+        return result
+    evidence = pc.project_code_evidence(workspace)
+    if not evidence.get("has_project_code"):
+        result["error"] = "project_code_required"
+        result["note"] = "该目录不包含项目源码，不会作为 Cursor 项目打开。"
+        return result
+    if not found.get("found") or not found.get("path"):
+        result["error"] = "cursor_not_found"
+        result["note"] = "没有找到 Cursor 可执行文件；工作区已恢复，可手动打开。"
+        return result
+    exe = str(found["path"])
+    if exe.lower().endswith((".cmd", ".bat")):
+        command = [os.environ.get("COMSPEC", "cmd.exe"), "/c", exe, "-n", str(workspace)]
+    else:
+        command = [exe, "-n", str(workspace)]
+    try:
+        subprocess.Popen(
+            command,
+            cwd=str(workspace),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+        )
+    except OSError as exc:
+        result["error"] = "cursor_failed"
+        result["detail"] = str(exc)
+        return result
+    result.update(
+        {
+            "opened": True,
+            "mode": "cursor_CLI_or_GUI",
+            "exe": exe,
+            "note": "只打开工作区文件夹；不创建或接管 Cursor 原生聊天会话。",
+        }
+    )
+    return result
+
+
+def open_antigravity_workspace(
+    workspace: Path, *, antigravity_bin: str | None = None
+) -> dict:
+    """Try to open a folder in Antigravity; never creates a native conversation."""
+    workspace = Path(workspace)
+    found = ag.detect_antigravity_cli(antigravity_bin)
+    result = {
+        "requested": True,
+        "opened": False,
+        "mode": "none",
+        "workspace": str(workspace),
+        "native_session": False,
+    }
+    if not workspace.is_dir():
+        result["error"] = "workspace_missing"
+        result["note"] = "Antigravity 工作区目录不存在。"
+        return result
+    evidence = pc.project_code_evidence(workspace)
+    if not evidence.get("has_project_code"):
+        result["error"] = "project_code_required"
+        result["note"] = "该目录不包含项目源码，不会作为 Antigravity 项目打开。"
+        return result
+    if not found.get("found") or not found.get("path"):
+        result["error"] = "antigravity_not_found"
+        result["note"] = "没有找到 Antigravity 可执行文件；工作区已恢复，可手动打开。"
+        return result
+    exe = str(found["path"])
+    if exe.lower().endswith((".cmd", ".bat")):
+        command = [os.environ.get("COMSPEC", "cmd.exe"), "/c", exe, str(workspace)]
+    else:
+        command = [exe, str(workspace)]
+    try:
+        subprocess.Popen(
+            command,
+            cwd=str(workspace),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+        )
+    except OSError as exc:
+        result["error"] = "antigravity_failed"
+        result["detail"] = str(exc)
+        return result
+    result.update(
+        {
+            "opened": True,
+            "mode": "antigravity_cli_or_gui",
+            "exe": exe,
+            "note": "只打开工作区文件夹；不自动创建 Antigravity 原生对话。",
+        }
+    )
+    return result
+
+
+def _attach_native_workspace(
+    passport: Path,
+    repo: Path,
+    workspace_root: Path | None,
+    *,
+    target: str,
+    source: str,
+    label: str,
+    open_workspace: bool = False,
+    accept_git_snapshot: bool = False,
+    target_model: str | None = None,
+    target_model_provider: str | None = None,
+    native_bin: str | None = None,
+) -> dict:
+    import agenttransfer as at
+    import host_integrations as hi
+
+    passport = Path(passport).resolve()
+    bundle, manifest, agent, git_info, has_handoff = _load_attach_bundle(
+        passport, allow_missing_handoff=True, allow_missing_git=True
+    )
+    inspect_report = inspect_passport(passport)
+    repo = Path(repo).resolve()
+    if not repo.is_dir():
+        raise AttachError(
+            "not_directory",
+            "目标工作目录不存在或不是目录。",
+            {"repo": str(repo)},
+        )
+    evidence = pc.project_code_evidence(repo)
+    if not evidence.get("has_project_code"):
+        raise AttachError(
+            "project_code_required",
+            "目标目录不包含项目源码，不能作为真实项目交接工作区。",
+            {"repo": str(repo), "sample_files": evidence.get("sample_files") or []},
+        )
+    is_git_repo = bool(evidence.get("is_git"))
+    if is_git_repo and git_info["requires_accept"] and not accept_git_snapshot:
+        version_state = git_info.get("version_state") or (
+            "unknown"
+            if not git_info.get("session_git_sha")
+            else ("match" if git_info.get("historical_match") else "mismatch")
+        )
+        if version_state == "unknown":
+            message = (
+                "本次会话没有记录交接时的代码提交编号，但交接包包含需要确认的代码修改。"
+                "确认后才会将这些修改应用到当前项目的新工作区，不会修改原项目。"
+            )
+        elif version_state == "mismatch":
+            message = (
+                "当前项目代码版本与会话记录的版本不同，但交接包包含需要确认的代码修改。"
+                "确认后才会将这些修改应用到当前项目的新工作区，不会修改原项目。"
+            )
+        else:
+            message = "交接包包含需要确认的代码修改；确认后才恢复到新工作区。"
+        raise AttachError(
+            "git_snapshot_requires_accept",
+            message,
+            {
+                "snapshot_origin": git_info["origin"],
+                "version_state": version_state,
+                "session_git_sha": git_info.get("session_git_sha"),
+                "current_head": git_info.get("current_head"),
+                "historical_match": git_info.get("historical_match"),
+                "dirty_layers": git_info["dirty_layers"],
+            },
+        )
+    root = (
+        Path(workspace_root).resolve()
+        if workspace_root
+        else (repo.parent / "agentpassport-workspaces").resolve()
+    )
+    try:
+        root.relative_to(repo)
+        inside_repo = True
+    except ValueError:
+        inside_repo = False
+    if root == repo or inside_repo:
+        raise AttachError(
+            "workspace_root_inside_repo",
+            "隔离工作区不能建在原仓库内部；请选择仓库外的目录。",
+            {"workspace_root": str(root), "repo": str(repo)},
+        )
+    if root.exists() and not root.is_dir():
+        raise AttachError(
+            "bad_workspace_root",
+            "工作区根路径已存在，但不是目录。",
+            {"workspace_root": str(root)},
+        )
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise AttachError(
+            "workspace_root_unwritable",
+            f"无法创建工作区根目录: {root}",
+            {"detail": str(exc)},
+        ) from exc
+    handoff = bundle["handoff"]
+    handoff_dir = root / at.safe_handoff_dir(handoff["handoff_id"])
+    if handoff_dir.exists():
+        raise AttachError(
+            "workspace_exists",
+            "该 Passport 的隔离工作区已存在；请换一个工作区根目录或先人工处理旧目录。",
+            {"target": str(handoff_dir)},
+        )
+    lock_held, lock_path = at.acquire_apply_lock(root, handoff["handoff_id"])
+    if not lock_held:
+        raise AttachError(
+            "workspace_locked",
+            "无法取得该工作区的 attach 锁；未改动任何文件。",
+            {"lock": str(lock_path)},
+        )
+    worktree = handoff_dir / "worktree"
+    materials = handoff_dir / "materials"
+    created_worktree = False
+    created_handoff = False
+    snapshot_scan = None
+    baseline = None
+    repo_before = {"head": None, "status": None}
+    repo_after = {"head": None, "status": None}
+    steps: list[dict] = []
+    diffs: list[str] = []
+    open_result = {
+        "requested": False,
+        "opened": False,
+        "mode": "none",
+        "reason": "not_requested",
+        "workspace": str(worktree),
+        "native_session": False,
+    }
+    try:
+        if is_git_repo:
+            try:
+                info = at.repo_info(repo)
+                repo_before = {
+                    "head": info["head"],
+                    "status": at.status_sets(repo),
+                }
+                if git_info["origin"] == "missing":
+                    identity = {
+                        "result": "skipped",
+                        "reason": "runtime_git_missing",
+                        "local_head": info["head"],
+                    }
+                    baseline = info["head"]
+                else:
+                    identity = at.check_identity(repo, git_info["apply_handoff"], info)
+                    if identity["result"] == "wrong_repository":
+                        raise AttachError(
+                            "repository_mismatch",
+                            "目标仓库与 Passport 的源仓库身份不匹配。",
+                            {
+                                "source_root_commit": identity.get("source_root_commit"),
+                                "local_root_commits": identity.get("local_root_commits"),
+                            },
+                        )
+                    if identity["result"] == "baseline_missing":
+                        raise AttachError(
+                            "baseline_missing",
+                            "目标仓库缺少 Passport 的基线提交，无法创建隔离工作区。",
+                            {"source_baseline": identity.get("source_baseline")},
+                        )
+                    baseline = git_info["apply_handoff"]["git_scene"]["baseline_commit"]["sha"]
+            except AttachError:
+                raise
+            except Exception as exc:
+                raise AttachError(
+                    "repo_error",
+                    f"读取目标仓库失败: {exc}",
+                    {"repo": str(repo)},
+                ) from exc
+        else:
+            identity = {
+                "result": "not_applicable",
+                "reason": "non_git_project_file_snapshot",
+                "mode": "non_git_file_snapshot",
+            }
+        try:
+            handoff_dir.mkdir(parents=True, exist_ok=False)
+            created_handoff = True
+            if is_git_repo:
+                at.run_git(repo, "worktree", "add", "--detach", str(worktree), baseline)
+                created_worktree = True
+                if git_info["origin"] != "missing":
+                    if git_info["applied"] != "clean_snapshot":
+                        steps = at.apply_worktree_layers(
+                            repo,
+                            worktree,
+                            bundle,
+                            git_info["apply_handoff"],
+                            handoff_dir / "apply",
+                        )
+                    diffs = at.compare_scene_exact(
+                        worktree, git_info["apply_handoff"], bundle
+                    )
+                    if diffs:
+                        raise AttachError(
+                            "scene_mismatch",
+                            "恢复后逐层复核不一致。",
+                            {"diffs": diffs[:10]},
+                        )
+            else:
+                snapshot_scan = _copy_non_git_project_snapshot(repo, worktree)
+                identity.update(
+                    {
+                        "file_count": snapshot_scan["file_count"],
+                        "total_bytes": snapshot_scan["total_bytes"],
+                        "excluded_count": len(snapshot_scan.get("excluded") or []),
+                        "limit_excluded": snapshot_scan.get("limit_excluded") or 0,
+                    }
+                )
+            material_files = _write_workspace_only_materials(
+                passport,
+                worktree,
+                materials,
+                agent,
+                manifest,
+                inspect_report,
+                target=target,
+                handoff_mode="project" if has_handoff else "workspace_only",
+            )
+            env_report = ec.check_env(worktree, handoff if has_handoff else None)
+            pc.write_json_atomic(handoff_dir / ec.ENV_CHECK_NAME, env_report)
+            if target == "cursor_workspace":
+                mcp = hi.configure_cursor_mcp(
+                    worktree,
+                    passport,
+                    passport_id=manifest["passport_id"],
+                    backup_dir=handoff_dir / "mcp-backup",
+                )
+            else:
+                mcp = hi.configure_antigravity_workspace_mcp(
+                    worktree,
+                    passport,
+                    passport_id=manifest["passport_id"],
+                    backup_dir=handoff_dir / "mcp-backup",
+                )
+            if open_workspace:
+                if target == "cursor_workspace":
+                    open_result = open_cursor_workspace(
+                        worktree, cursor_bin=native_bin
+                    )
+                else:
+                    open_result = open_antigravity_workspace(
+                        worktree, antigravity_bin=native_bin
+                    )
+                open_result["requested"] = True
+            if is_git_repo:
+                repo_after = {
+                    "head": at.repo_info(repo)["head"],
+                    "status": at.status_sets(repo),
+                }
+        except AttachError:
+            raise
+        except Exception as exc:
+            raise AttachError(
+                "attach_failed",
+                f"恢复 {label} 工作区失败: {exc}",
+                {"workspace": str(handoff_dir)},
+            ) from exc
+
+        same_model, source_model, target_model_block = _resolve_target_model(
+            agent.get("model"), target_model, target_model_provider
+        )
+        identity_continuity = _identity_continuity(agent)
+        warnings = _attach_warnings(
+            inspect_report,
+            target=target,
+            same_model=same_model,
+            source_model=source_model,
+            target_model=target_model_block,
+            identity=identity,
+            open_result=open_result,
+        )
+        warnings += ["native_session_not_created", f"{source}_workspace_only"]
+        if not has_handoff:
+            warnings.append("workspace_only_no_handoff")
+        if env_report["status"] != "ok":
+            warnings.append("env_missing")
+        if git_info["origin"] == "missing":
+            warnings.append("runtime_git_missing")
+        if git_info["origin"] == "current_repo_snapshot":
+            if git_info.get("historical_match") is False:
+                warnings.append("git_historical_match_false")
+            elif git_info.get("historical_match") is None:
+                warnings.append("git_historical_match_unknown")
+            if git_info["requires_accept"] and accept_git_snapshot:
+                if git_info.get("historical_match") is False:
+                    warnings.append("git_snapshot_history_mismatch_accepted")
+                else:
+                    warnings.append("git_snapshot_unknown_history_accepted")
+            if git_info.get("untracked_excluded"):
+                warnings.append("git_snapshot_untracked_excluded")
+        if not is_git_repo:
+            warnings += ["non_git_project_file_snapshot", "non_git_project_no_git_baseline"]
+            if (snapshot_scan or {}).get("limit_excluded"):
+                warnings.append("project_snapshot_limit_excluded_files")
+            if git_info["origin"] != "missing":
+                warnings.append("source_git_layers_not_applied_non_git_project")
+        for warning in mcp.get("warnings") or []:
+            warnings.append(warning)
+        warnings = list(dict.fromkeys(warnings))
+        attached_at = pc.now_iso()
+        integration = {
+            "status": mcp.get("status"),
+            "config_surface": (
+                "cursor_project_mcp_json"
+                if target == "cursor_workspace"
+                else "antigravity_workspace_mcp_json"
+            ),
+            "config_path": mcp.get("mcp_config"),
+            "written": mcp.get("status") in ("configured", "unchanged"),
+            "backup": mcp.get("backup"),
+            "sidecar": mcp.get("sidecar"),
+            "check": mcp.get("check"),
+            "reason": None if mcp.get("status") in ("configured", "unchanged") else mcp.get("status"),
+            "warnings": mcp.get("warnings") or [],
+            "server_name": mcp.get("server"),
+        }
+        integration_key = (
+            "cursor_integration"
+            if target == "cursor_workspace"
+            else "antigravity_integration"
+        )
+        report = {
+            "report_version": "agentpassport.attach.v1",
+            "attach_id": _attach_id(manifest, target, attached_at),
+            "attached_at": attached_at,
+            "passport_id": manifest.get("passport_id"),
+            "agent_id": agent.get("agent_id"),
+            "target": target,
+            "native_session": False,
+            "native_session_created": False,
+            "session_injection": "none",
+            "workspace_only": True,
+            "handoff_mode": "project" if has_handoff else "workspace_only",
+            "workspace_mode": "isolated" if is_git_repo else "file_snapshot",
+            "git_restored": bool(is_git_repo),
+            "same_model": same_model,
+            "identity_continuity": identity_continuity,
+            "fidelity": manifest["fidelity"],
+            "layers": _attach_layers(inspect_report),
+            "snapshot_origin": git_info["origin"] if is_git_repo else "non_git_file_snapshot",
+            "runtime_git_applied": git_info["runtime_git_applied"],
+            "applied": git_info["applied"] if is_git_repo else "file_snapshot_copy",
+            "applied_base": git_info["applied_base"] if is_git_repo else "current_tree_snapshot",
+            "dirty_layers": git_info["dirty_layers"] if is_git_repo else [],
+            "session_git_sha": git_info.get("session_git_sha"),
+            "historical_match": git_info.get("historical_match") if is_git_repo else None,
+            "model": {
+                "source": source_model,
+                "target": target_model_block,
+                "same": same_model,
+            },
+            "warnings": warnings,
+            "missing": inspect_report.get("missing") or [],
+            "missing_layers": mv.from_passport(
+                manifest["fidelity"], env_report, handoff if has_handoff else None
+            ),
+            "passport": str(passport),
+            "source_kind": manifest.get("source", {}).get("kind"),
+            "workspace": str(worktree),
+            "workspace_root": str(root),
+            "materials_dir": str(materials),
+            "agents_md": {
+                "path": str(worktree / "AGENTS.md"),
+                "written": False,
+                "reason": "宿主规则文件由 attach_dispatch 写出",
+            },
+            "env": ec.summary(env_report),
+            "env_check_path": str(handoff_dir / ec.ENV_CHECK_NAME),
+            "materials": material_files,
+            "files": material_files,
+            "report_path": str(handoff_dir / ATTACH_REPORT_NAME),
+            "project_snapshot": (
+                {
+                    "mode": "non_git_file_snapshot",
+                    "source_project": str(repo),
+                    "file_count": snapshot_scan["file_count"],
+                    "total_bytes": snapshot_scan["total_bytes"],
+                    "excluded_count": len(snapshot_scan.get("excluded") or []),
+                    "limit_excluded": snapshot_scan.get("limit_excluded") or 0,
+                }
+                if snapshot_scan is not None
+                else None
+            ),
+            "git": {
+                "baseline": baseline,
+                "snapshot_origin": git_info["origin"],
+                "session_git_sha": git_info.get("session_git_sha"),
+                "current_head": git_info.get("current_head"),
+                "historical_match": git_info.get("historical_match"),
+                "accepted_snapshot": bool(
+                    is_git_repo and git_info["requires_accept"] and accept_git_snapshot
+                ),
+                "layers": steps,
+                "diffs_after": diffs,
+                "restored": bool(is_git_repo),
+                "mode": "git_worktree" if is_git_repo else "non_git_file_snapshot",
+            },
+            "git_restore": {
+                "applied": git_info["applied"] if is_git_repo else "file_snapshot_copy",
+                "baseline": baseline,
+                "diffs": diffs,
+                "clean_snapshot": bool(
+                    is_git_repo and git_info["applied"] == "clean_snapshot"
+                ),
+            },
+            integration_key: integration,
+            "open": open_result,
+            "original_repo": {
+                "before": repo_before,
+                "after": repo_after,
+                "head_unchanged": repo_before["head"] == repo_after["head"],
+                "status_unchanged": repo_before["status"] == repo_after["status"],
+            },
+            "identity": identity,
+        }
+        pc.write_json_atomic(handoff_dir / ATTACH_REPORT_NAME, report)
+        return report
+    except Exception:
+        if created_worktree:
+            try:
+                at.cleanup_created_worktree(repo, worktree)
+            except Exception:
+                pass
+        elif created_handoff:
+            shutil.rmtree(handoff_dir, ignore_errors=True)
+        raise
+    finally:
+        at.release_apply_lock(lock_path, lock_held)
+
+
+def attach_cursor_workspace(
+    passport: Path,
+    repo: Path,
+    workspace_root: Path | None = None,
+    *,
+    open_workspace: bool = False,
+    accept_git_snapshot: bool = False,
+    target_model: str | None = None,
+    target_model_provider: str | None = None,
+    cursor_bin: str | None = None,
+) -> dict:
+    """Restore a Cursor Passport into an isolated worktree / file snapshot."""
+    return _attach_native_workspace(
+        passport,
+        repo,
+        workspace_root,
+        target="cursor_workspace",
+        source="cursor",
+        label="Cursor",
+        open_workspace=open_workspace,
+        accept_git_snapshot=accept_git_snapshot,
+        target_model=target_model,
+        target_model_provider=target_model_provider,
+        native_bin=cursor_bin,
+    )
+
+
+def attach_antigravity_workspace(
+    passport: Path,
+    repo: Path,
+    workspace_root: Path | None = None,
+    *,
+    open_workspace: bool = False,
+    accept_git_snapshot: bool = False,
+    target_model: str | None = None,
+    target_model_provider: str | None = None,
+    antigravity_bin: str | None = None,
+) -> dict:
+    """Restore an Antigravity Passport into an isolated worktree / file snapshot."""
+    return _attach_native_workspace(
+        passport,
+        repo,
+        workspace_root,
+        target="antigravity_workspace",
+        source="antigravity",
+        label="Antigravity",
+        open_workspace=open_workspace,
+        accept_git_snapshot=accept_git_snapshot,
+        target_model=target_model,
+        target_model_provider=target_model_provider,
+        native_bin=antigravity_bin,
+    )
 
 
 def _prepare_plain_output(out: Path) -> Path:
@@ -8469,6 +9081,650 @@ def detach_claude(
     return detach_report
 
 
+def _detach_native_sessions(
+    source: str,
+    session_id: str,
+    out: Path,
+    *,
+    home: Path,
+    home_explicit: bool = True,
+    cli_home: Path | None = None,
+    session_ids: list[str] | None = None,
+    repo: str | None = None,
+    handoff: Path | str | None = None,
+    allow_unknown_project: bool = False,
+    compile_guard: bool = True,
+    capture_git: bool = False,
+    environ=None,
+    progress=None,
+) -> dict:
+    """Shared atomic detach flow for Antigravity and Cursor local stores."""
+    _emit_progress(progress, "probing")
+    out = Path(out)
+    _prepare_output(out)
+    if source == "antigravity":
+        label = "Antigravity"
+        module = ag
+        resolve_home = ag.resolve_antigravity_home
+    elif source == "cursor":
+        label = "Cursor"
+        module = cu
+        resolve_home = cu.resolve_cursor_user_dir
+    else:  # pragma: no cover - internal guard
+        raise SourceError("source_unavailable", "未知原生来源。")
+    source_home_value = home if home_explicit else resolve_home(home)
+    selected_ids: list[str] = []
+    for candidate in [session_id] + list(session_ids or []):
+        value = str(candidate or "").strip()
+        if value and value not in selected_ids:
+            selected_ids.append(value)
+    if not selected_ids:
+        raise SourceError("source_unavailable", f"缺少 {label} session id。")
+    loaded_many: list[tuple[str, dict, dict]] = []
+    cursor_query_log: list[dict] = []
+    for sid in selected_ids:
+        _emit_progress(progress, "snapshotting")
+        try:
+            if source == "antigravity":
+                before_one = ag._source_hash_scope(source_home_value, session_id=sid)
+            else:
+                before_one = cu._source_hash_scope(
+                    source_home_value, sid, cli_home=cli_home
+                )
+        except OSError as exc:
+            raise SourceError(
+                "source_unavailable",
+                f"{label} 源文件不可读: {exc}",
+                {"session_id": sid},
+            ) from exc
+        _emit_progress(progress, "parsing")
+        try:
+            if source == "antigravity":
+                parsed = ag.load_session(source_home_value, sid)
+            else:
+                parsed = cu.load_session(
+                    source_home_value,
+                    sid,
+                    cli_home=cli_home,
+                    query_log=cursor_query_log,
+                )
+        except (ag.AntigravitySourceError if source == "antigravity" else cu.CursorSourceError) as exc:
+            raise SourceError(exc.code, str(exc), exc.details) from exc
+        loaded_many.append((sid, parsed, before_one))
+    loaded = loaded_many[0][1]
+    before_hashes = loaded_many[0][2]
+
+    projects: set[str] = set()
+    missing_project = False
+    for _sid, parsed, _before in loaded_many:
+        value = parsed.get("project_path") or parsed.get("cwd")
+        normalized = _norm_path(value)
+        if normalized:
+            projects.add(normalized)
+        else:
+            missing_project = True
+    if len(projects) > 1:
+        raise SourceError(
+            "mixed_projects",
+            f"一次只能迁移同一个项目下的多个 {label} 会话。",
+            {"session_ids": selected_ids, "projects": sorted(projects)},
+        )
+    if projects and missing_project:
+        raise SourceError(
+            "mixed_projects",
+            f"所选 {label} 会话中有部分没有关联到同一项目；请只选择同一项目的会话。",
+            {"session_ids": selected_ids},
+        )
+    if repo:
+        for sid, parsed, _before in loaded_many:
+            source_project = parsed.get("project_path") or parsed.get("cwd")
+            if source_project and _norm_path(repo) != _norm_path(source_project):
+                raise SourceError(
+                    "repo_mismatch",
+                    f"指定 repo 与 {label} 会话记录的项目不一致，拒绝迁移错误项目。",
+                    {"repo": str(repo), "session_project": source_project, "session_id": sid},
+                )
+
+    overlay = None
+    overlay_match = None
+    overlay_loaded = None
+    if handoff:
+        loaded_overlay = pc.load_legacy_handoff(Path(handoff))
+        overlay_loaded = loaded_overlay
+        overlay_handoff = loaded_overlay["handoff"]
+        thread_ref = {
+            "cwd": loaded.get("project_path") or loaded.get("cwd"),
+            "git_sha": None,
+            "git_origin_url": None,
+            "git_branch": None,
+        }
+        overlay_match = _overlay_project_match(thread_ref, overlay_handoff)
+        if overlay_match["status"] == "mismatch":
+            raise SourceError(
+                "project_mismatch",
+                f"overlay 项目身份与 {label} 会话不一致，拒绝合并错误项目。",
+                {"overlay_match": overlay_match},
+            )
+        if overlay_match["status"] == "unknown" and not allow_unknown_project:
+            raise SourceError(
+                "project_unknown",
+                f"overlay 与 {label} 会话没有可比较的项目身份；"
+                "如确认匹配，请显式加 --allow-unknown-project。",
+                {"overlay_match": overlay_match},
+            )
+        overlay = {
+            "source": (
+                "legacy_bundle"
+                if loaded_overlay["kind"] == "bundle"
+                else "handoff.json"
+            ),
+            "handoff_id": overlay_handoff["handoff_id"],
+            "project_key": overlay_match["project_key"],
+            "project_match": overlay_match["status"],
+            "allow_unknown_project": bool(allow_unknown_project),
+            "merged": [],
+        }
+
+    turns: list[dict] = []
+    tool_results: dict[str, bytes] = {}
+    stats: dict | None = None
+    detail: dict | None = None
+    turn_limitations: list[str] = []
+    session_details: list[dict] = []
+    total_records = 0
+
+    def merge_stats(target: dict, extra: dict) -> None:
+        for key, value in extra.items():
+            if isinstance(value, dict):
+                bucket = target.get(key)
+                if not isinstance(bucket, dict):
+                    bucket = {}
+                    target[key] = bucket
+                for sub_key, sub_value in value.items():
+                    if isinstance(sub_value, (int, float)) and not isinstance(sub_value, bool):
+                        bucket[sub_key] = bucket.get(sub_key, 0) + sub_value
+                    else:
+                        bucket.setdefault(sub_key, sub_value)
+            elif isinstance(value, (int, float)) and not isinstance(value, bool):
+                current = target.get(key, 0)
+                target[key] = (current if isinstance(current, (int, float)) else 0) + value
+            elif isinstance(value, list):
+                bucket = target.get(key)
+                if not isinstance(bucket, list):
+                    bucket = []
+                    target[key] = bucket
+                for item in value:
+                    if item not in bucket:
+                        bucket.append(item)
+            else:
+                target.setdefault(key, value)
+
+    build_turns = (
+        ag.build_antigravity_turns if source == "antigravity" else cu.build_cursor_turns
+    )
+    for sid, parsed, _before in loaded_many:
+        try:
+            part_turns, part_tool, part_stats, part_detail, part_limitations = build_turns(parsed)
+        except (ag.AntigravitySourceError if source == "antigravity" else cu.CursorSourceError) as exc:
+            raise SourceError(exc.code, str(exc), exc.details) from exc
+        if not part_turns:
+            raise SourceError(
+                "source_unavailable",
+                f"{label} 会话没有可迁移的消息或工具调用。",
+                {"session_id": sid},
+            )
+        for turn in part_turns:
+            turn["ordinal"] = len(turns) + 1
+            turns.append(turn)
+        for relative, blob in part_tool.items():
+            target = relative
+            if target in tool_results and tool_results[target] != blob:
+                suffix = Path(relative).suffix
+                stem = Path(relative).stem
+                parent = Path(relative).parent.as_posix()
+                tag = pc.sha256_bytes(sid.encode("utf-8"))[:8]
+                target = f"{parent}/{stem}-{tag}{suffix}"
+                index = 2
+                while target in tool_results and tool_results[target] != blob:
+                    target = f"{parent}/{stem}-{tag}-{index}{suffix}"
+                    index += 1
+            tool_results[target] = blob
+        if stats is None:
+            stats = dict(part_stats)
+            detail = part_detail
+        else:
+            merge_stats(stats, part_stats)
+        turn_limitations.extend(part_limitations)
+        total_records += int(parsed.get("record_count") or 0)
+        session_details.append(
+            {
+                "session_id": parsed.get("session_id"),
+                "file": parsed.get("relative_path") or "",
+                "records": parsed.get("record_count"),
+                "project_path": parsed.get("project_path"),
+                "source_layer": parsed.get("source_layer"),
+                "tool_calls": part_stats.get("tool_calls", 0),
+                "tool_calls_with_result": part_stats.get("tool_calls_with_result", 0),
+            }
+        )
+    if stats is None:
+        stats = {}
+    if detail is None:
+        detail = session_details[0] if session_details else {}
+    if len(loaded_many) > 1:
+        detail["merged_sessions"] = session_details
+        detail["record_total"] = total_records
+        turn_limitations.append(
+            f"已合并 {len(loaded_many)} 个同一项目的 {label} 会话；"
+            "agent.json 使用主会话元数据，每条 turn 的 session_id 保留各自来源"
+        )
+    for turn in turns:
+        pc.validate_document(turn, "turn")
+
+    temp = out.parent / f"{out.name}.tmp-{os.getpid()}-{os.urandom(4).hex()}"
+    if temp.exists():
+        shutil.rmtree(temp)
+    temp.mkdir(parents=True)
+    try:
+        pc.ensure_layout(temp)
+        pc.write_jsonl_atomic(temp / pc.TURNS_PATH, turns)
+        for relative, data_bytes in sorted(tool_results.items()):
+            pc.write_atomic(pc.passport_path(temp, relative), data_bytes)
+
+        primary_files = loaded.get("files") or []
+        primary_sha = next(
+            (
+                item.get("sha256")
+                for item in primary_files
+                if str(item.get("key", "")).endswith("transcript.jsonl")
+            ),
+            None,
+        )
+        session_probe = {
+            "id": loaded.get("session_id"),
+            "file": loaded.get("relative_path") or "",
+            "sha256": primary_sha,
+            "records": loaded.get("record_count"),
+            "backfilled_fields": loaded.get("backfilled_fields", 0),
+            "truncated_unresolved": loaded.get("truncated_unresolved", 0),
+            "source_layer": loaded.get("source_layer"),
+        }
+        if source == "antigravity":
+            verified = [
+                "conversation_id",
+                "title",
+                "preview",
+                "step_count",
+                "workspace_uris",
+                "transcript.type",
+                "transcript.source",
+                "transcript.step_index",
+                "transcript.created_at",
+                "transcript.tool_calls",
+            ]
+            mapped_types = ["USER_INPUT", "PLANNER_RESPONSE", "GENERIC"]
+            ignored_types = ["SYSTEM_MESSAGE", "ERROR_MESSAGE"]
+        else:
+            verified = [
+                "cursorDiskKV.composerData",
+                "cursorDiskKV.bubbleId",
+                "fullConversationHeadersOnly",
+                "bubble.type",
+                "bubble.text",
+                "bubble.createdAt",
+                "toolFormerData.name",
+                "toolFormerData.params",
+                "toolFormerData.result",
+                "toolFormerData.userDecision",
+            ]
+            mapped_types = ["bubble.type==1", "bubble.type==2", "toolFormerData"]
+            ignored_types = ["agentKv", "checkpointId"]
+        probe_doc = {
+            "source": source,
+            "available": True,
+            "version": loaded.get("version") or "unknown",
+            "session": session_probe,
+            "verified_fields": verified,
+            "mapped_record_types": mapped_types,
+            "ignored_record_types": ignored_types,
+            "unknown_record_types": stats.get("unknown_record_types", {}),
+            "limitations": list(dict.fromkeys(turn_limitations + (detail.get("limitations") or []))),
+            "system_prompt": "missing",
+            "subagents": "not_loaded",
+        }
+        if source == "cursor":
+            probe_doc["source_layer"] = stats.get("source_layer") or loaded.get("source_layer")
+            probe_doc["query_log"] = list(cursor_query_log)
+        if len(loaded_many) > 1:
+            probe_doc["sessions"] = session_details
+            probe_doc["merged_session_count"] = len(loaded_many)
+        index = {
+            "schema_version": "agentpassport.history_index.v0",
+            "generated_at": pc.now_iso(),
+            "source_probe": probe_doc,
+            "session": {
+                "id": loaded.get("session_id"),
+                "file": loaded.get("relative_path") or "",
+                "version": loaded.get("version") or "unknown",
+                "sha256": primary_sha,
+            },
+            "subagents": {
+                "status": "not_loaded",
+                "reason": f"{source}_hidden_subagents_filtered_or_not_mapped",
+                "file": None,
+            },
+            "orphan_tool_results": int(stats.get("orphan_tool_results") or 0),
+            "limitations": probe_doc["limitations"],
+        }
+        if len(loaded_many) > 1:
+            index["sessions"] = session_details
+        pc.write_json_atomic(temp / "memory" / "history_index.json", index)
+
+        if source == "antigravity":
+            agent = ag.build_antigravity_agent(loaded, stats)
+        else:
+            agent = cu.build_cursor_agent(loaded, stats)
+        pc.write_json_atomic(temp / "agent.json", agent)
+
+        git_capture = None
+        if capture_git:
+            git_capture = capture_current_repo_git(
+                temp,
+                Path(repo) if repo else None,
+                session_git_sha=None,
+                project_key=(overlay or {}).get("project_key"),
+            )
+        runtime = write_runtime(
+            temp,
+            source_kind=source,
+            environ=environ,
+            git_capture=git_capture,
+            repo=repo,
+        )
+        memory_policy = write_memory_policy(
+            temp,
+            source_kind=source,
+            overlay_loaded=overlay_loaded,
+            compile_guard=compile_guard,
+        )
+        project_files = []
+        if overlay_loaded is not None:
+            pc.write_atomic(
+                temp / pc.PROJECT_DIR / "handoff.json",
+                overlay_loaded["handoff_bytes"],
+            )
+            pc.write_text_atomic(
+                temp / pc.PROJECT_DIR / "handoff.md",
+                pc.render_handoff_md(overlay_handoff),
+            )
+            pc.write_text_atomic(
+                temp / pc.PROJECT_DIR / "evidence.md",
+                pc.render_evidence_md(overlay_handoff),
+            )
+            project_files = [
+                "project/handoff.json",
+                "project/handoff.md",
+                "project/evidence.md",
+            ]
+            if memory_policy.get("overlay"):
+                overlay["merged"] = memory_policy["overlay"]["merged"]
+                overlay["guard"] = memory_policy["overlay"]["guard"]
+            overlay["project_source"] = "overlay"
+
+        relatives = ["agent.json", pc.TURNS_PATH, "memory/history_index.json"]
+        relatives += sorted(tool_results)
+        relatives += runtime["files"]
+        relatives += memory_policy["files"]
+        relatives += project_files
+        git_runtime = runtime["git"]
+        runtime_git_flat = {"full": "full", "partial": "partial"}.get(
+            git_runtime.get("status"), "missing"
+        )
+        overlay_policy = (memory_policy.get("overlay") or {}).get("policy_status")
+        memory_layer_status = "overlay" if overlay_loaded is not None else "missing"
+        policy_layer_status = overlay_policy if overlay_loaded is not None else "missing"
+        guard_compiled = (
+            ((memory_policy.get("overlay") or {}).get("guard") or {}).get("compiled")
+            if overlay_loaded is not None
+            else None
+        )
+        manifest_kwargs = dict(
+            runtime_env=runtime["env"]["status"],
+            runtime_git=runtime_git_flat,
+            runtime_git_source=git_runtime.get("source") or "none",
+            runtime_git_origin=git_runtime.get("origin"),
+            runtime_git_historical_match=git_runtime.get("historical_match"),
+            runtime_git_capture=capture_git,
+            memory_layer_status=memory_layer_status,
+            memory_layer_source=("overlay_handoff" if overlay_loaded is not None else "none"),
+            policy_layer_status=policy_layer_status,
+            policy_layer_source=("overlay_handoff" if overlay_loaded is not None else "none"),
+            guard_compiled=guard_compiled,
+            overlay=overlay,
+        )
+        if source == "antigravity":
+            manifest = ag.build_antigravity_manifest(
+                loaded, stats, _checksums(temp, relatives), pc.now_iso(), **manifest_kwargs
+            )
+        else:
+            manifest = cu.build_cursor_manifest(
+                loaded, stats, _checksums(temp, relatives), pc.now_iso(), **manifest_kwargs
+            )
+        pc.write_json_atomic(temp / "manifest.json", manifest)
+        _emit_progress(progress, "verifying")
+        summary = pc.validate_passport(temp)
+        after_scopes: list[tuple[str, dict, dict]] = []
+        for sid, _parsed, before_one in loaded_many:
+            try:
+                if source == "antigravity":
+                    after_one = ag._source_hash_scope(source_home_value, session_id=sid)
+                else:
+                    after_one = cu._source_hash_scope(
+                        source_home_value, sid, cli_home=cli_home
+                    )
+            except OSError as exc:
+                raise SourceError(
+                    "source_mutated",
+                    f"{label} 源文件在 detach 期间不可读: {exc}",
+                    {"session_id": sid},
+                ) from exc
+            after_scopes.append((sid, before_one, after_one))
+        after_hashes = after_scopes[0][2]
+        mutated = [row for row in after_scopes if row[1] != row[2]]
+        if mutated:
+            raise SourceError(
+                "source_mutated",
+                f"{label} 源文件在 detach 期间发生变化；不发布半成品。",
+                {"session_id": mutated[0][0]},
+            )
+        if out.exists():
+            try:
+                out.rmdir()
+            except OSError as exc:
+                raise pc.PassportError(
+                    f"输出目录已存在且无法安全替换: {out}"
+                ) from exc
+        os.replace(temp, out)
+    except Exception:
+        shutil.rmtree(temp, ignore_errors=True)
+        raise
+
+    missing = missing_fields(
+        out,
+        manifest["fidelity"],
+        agent,
+        summary["turn_count"],
+        runtime=runtime,
+        memory_policy=memory_policy,
+    )
+    warnings = fidelity_warnings(manifest["fidelity"], agent, summary["turn_count"])
+    warnings = list(
+        dict.fromkeys(
+            warnings
+            + _runtime_warnings(runtime)
+            + _memory_policy_warnings(memory_policy)
+        )
+    )
+    if probe_doc["limitations"]:
+        warnings.append("source_probe_limitations")
+    if overlay is not None and overlay["project_match"] == "unknown":
+        warnings.append("overlay_project_unknown")
+    warnings = list(dict.fromkeys(warnings))
+    created_at = manifest["created_at"]
+    report = {
+        "ok": True,
+        "command": "detach",
+        "detach_id": f"detach-{source}-"
+        + pc.sha256_bytes((str(loaded.get("session_id")) + created_at).encode("utf-8"))[:12],
+        "status": "detached",
+        "source": source,
+        "input_kind": f"{source}_local_store",
+        "source_detail": {
+            "kind": source,
+            "session_id": loaded.get("session_id"),
+            "session_ids": selected_ids,
+            "source_layer": stats.get("source_layer") or loaded.get("source_layer"),
+        },
+        "source_hashes": {
+            "before": before_hashes,
+            "after": after_hashes,
+            "unchanged": before_hashes == after_hashes,
+            **(
+                {
+                    "sessions": [
+                        {
+                            "session_id": row[0],
+                            "before": row[1],
+                            "after": row[2],
+                            "unchanged": row[1] == row[2],
+                        }
+                        for row in after_scopes
+                    ]
+                }
+                if len(loaded_many) > 1
+                else {}
+            ),
+        },
+        "stats": {
+            "records": total_records or loaded.get("record_count", 0),
+            "turns": summary["turn_count"],
+            "messages": stats.get("mapped_message_turns", summary["message_count"]),
+            "tool_calls": stats.get("tool_calls", 0),
+            "tool_calls_with_result": stats.get("tool_calls_with_result", 0),
+            "orphan_tool_results": stats.get("orphan_tool_results", 0),
+            "unknown_records": stats.get("unknown_records", 0),
+            "tool_call_ids_synthesized": stats.get("tool_call_ids_synthesized", 0),
+            "redactions": stats.get("redactions") or {},
+        },
+        "limitations": probe_doc["limitations"],
+        "layers": fidelity_layer_statuses(manifest["fidelity"]),
+        "passport": str(out.resolve()),
+        "passport_id": manifest["passport_id"],
+        "agent_id": agent["agent_id"],
+        "agent_id_generated": True,
+        "identity_source": agent["identity_source"],
+        "source_host": agent["source_host"],
+        "fidelity": manifest["fidelity"],
+        "turn_count": summary["turn_count"],
+        "message_count": summary["message_count"],
+        "tool_call_count": summary["tool_call_count"],
+        "tool_item_count": stats.get("tool_calls", 0),
+        "skipped_item_count": (
+            int(stats.get("unknown_records") or 0)
+            + int(stats.get("orphan_tool_results") or 0)
+        ),
+        "sessions_included": len(loaded_many),
+        "sessions_excluded": 0,
+        "checksums_verified": summary["checksums_verified"],
+        "missing": missing,
+        "warnings": warnings,
+        "runtime": runtime,
+        "memory": memory_policy["memory"],
+        "policy": memory_policy["policy"],
+        "rule_counts": memory_policy["rule_counts"],
+        "instructions": None,
+        "full_agent_transfer": is_full_agent_transfer(manifest["fidelity"]),
+        "statement": _statement(source, manifest["fidelity"]),
+        "overlay": overlay,
+        "overlay_match": overlay_match,
+        "source_probe": probe_doc,
+        "source_stats": detail,
+        "deferred": [
+            f"{source} 原生会话水合未实现；本步只交付 {source}_workspace 工作区",
+        ],
+    }
+    return report
+
+
+def detach_antigravity(
+    session_id: str,
+    out: Path,
+    *,
+    antigravity_home: Path | str | None = None,
+    session_ids: list[str] | None = None,
+    repo: str | None = None,
+    handoff: Path | str | None = None,
+    allow_unknown_project: bool = False,
+    compile_guard: bool = True,
+    capture_git: bool = False,
+    environ=None,
+    progress=None,
+) -> dict:
+    """Detach one or more Antigravity sessions (same project) into a Passport."""
+    home = ag.resolve_antigravity_home(antigravity_home)
+    return _detach_native_sessions(
+        "antigravity",
+        session_id,
+        out,
+        home=home,
+        home_explicit=antigravity_home is not None,
+        session_ids=session_ids,
+        repo=repo,
+        handoff=handoff,
+        allow_unknown_project=allow_unknown_project,
+        compile_guard=compile_guard,
+        capture_git=capture_git,
+        environ=environ,
+        progress=progress,
+    )
+
+
+def detach_cursor(
+    session_id: str,
+    out: Path,
+    *,
+    cursor_home: Path | str | None = None,
+    cursor_cli_home: Path | str | None = None,
+    session_ids: list[str] | None = None,
+    repo: str | None = None,
+    handoff: Path | str | None = None,
+    allow_unknown_project: bool = False,
+    compile_guard: bool = True,
+    capture_git: bool = False,
+    environ=None,
+    progress=None,
+) -> dict:
+    """Detach one or more Cursor sessions (same project) into a Passport."""
+    user_dir = cu.resolve_cursor_user_dir(cursor_home)
+    cli_path = cu.resolve_cursor_cli_home(cursor_cli_home)
+    return _detach_native_sessions(
+        "cursor",
+        session_id,
+        out,
+        home=user_dir,
+        home_explicit=True,
+        cli_home=cli_path,
+        session_ids=session_ids,
+        repo=repo,
+        handoff=handoff,
+        allow_unknown_project=allow_unknown_project,
+        compile_guard=compile_guard,
+        capture_git=capture_git,
+        environ=environ,
+        progress=progress,
+    )
+
+
 def trae_project_attribution(candidates, repo: str | Path | None) -> dict:
     """Compare recorded TRAE hook cwd/workspace_roots with the selected repo."""
     normalized = []
@@ -10570,12 +11826,16 @@ def _emit_error(error: dict, json_only: bool) -> None:
 
 
 def cmd_detach(args: argparse.Namespace) -> int:
-    if args.handoff and args.source not in ("codex", "claude", "trae"):
-        raise pc.PassportError("--handoff 仅支持 --source codex/claude/trae")
+    if args.handoff and args.source not in (
+        "codex", "claude", "trae", "antigravity", "cursor"
+    ):
+        raise pc.PassportError("--handoff 仅支持 --source codex/claude/trae/antigravity/cursor")
     if args.disk_only and args.source not in ("legacy", "trae"):
         raise pc.PassportError("--disk-only 仅支持 --source legacy/trae")
-    if args.capture_git and args.source not in ("codex", "claude"):
-        raise pc.PassportError("--capture-git 仅支持 --source codex/claude")
+    if args.capture_git and args.source not in (
+        "codex", "claude", "antigravity", "cursor"
+    ):
+        raise pc.PassportError("--capture-git 仅支持 --source codex/claude/antigravity/cursor")
     if args.session_file and args.source != "claude":
         raise pc.PassportError("--session-file 仅支持 --source claude")
     if args.extract_drafts and args.source != "codex":
@@ -10588,7 +11848,11 @@ def cmd_detach(args: argparse.Namespace) -> int:
             raise pc.PassportError(
                 "--source paste 需要二选一：--paste-file <文件> 或 --clipboard"
             )
-        for name in ("bundle", "session", "repo", "handoff", "trae_home", "trae_hooks_db", "codex_home", "claude_home"):
+        for name in (
+            "bundle", "session", "repo", "handoff", "trae_home", "trae_hooks_db",
+            "codex_home", "claude_home", "antigravity_home", "cursor_home",
+            "cursor_cli_home",
+        ):
             if getattr(args, name, None):
                 raise pc.PassportError(f"--source paste 不接受 --{name.replace('_', '-')}")
         if args.paste_file:
@@ -10609,16 +11873,18 @@ def cmd_detach(args: argparse.Namespace) -> int:
             if not args.bundle:
                 raise pc.PassportError("--source legacy 需要 --bundle（.agenttransfer、handoff.json 或解包目录）")
             lock_key = dj.key_for_legacy(Path(args.bundle))
-        elif args.source in ("codex", "claude"):
+        elif args.source in ("codex", "claude", "antigravity", "cursor"):
             if not args.session:
                 raise pc.PassportError(
                     f"--source {args.source} 需要 --session <session-id>"
                 )
-            lock_key = (
-                dj.key_for_codex(args.session)
-                if args.source == "codex"
-                else dj.key_for_claude(args.session)
-            )
+            key_builders = {
+                "codex": dj.key_for_codex,
+                "claude": dj.key_for_claude,
+                "antigravity": dj.key_for_antigravity,
+                "cursor": dj.key_for_cursor,
+            }
+            lock_key = key_builders[args.source](args.session)
         elif args.source == "paste":
             lock_key = dj.key_for_paste(paste_text or "")
         elif args.disk_only:
@@ -10668,6 +11934,29 @@ def cmd_detach(args: argparse.Namespace) -> int:
                 capture_git=args.capture_git,
                 claude_bin=args.claude_bin,
             )
+        elif args.source == "antigravity":
+            report = detach_antigravity(
+                args.session,
+                Path(args.out),
+                antigravity_home=Path(args.antigravity_home) if args.antigravity_home else None,
+                repo=args.repo,
+                handoff=Path(args.handoff) if args.handoff else None,
+                allow_unknown_project=args.allow_unknown_project,
+                compile_guard=args.compile_guard,
+                capture_git=args.capture_git,
+            )
+        elif args.source == "cursor":
+            report = detach_cursor(
+                args.session,
+                Path(args.out),
+                cursor_home=Path(args.cursor_home) if args.cursor_home else None,
+                cursor_cli_home=Path(args.cursor_cli_home) if args.cursor_cli_home else None,
+                repo=args.repo,
+                handoff=Path(args.handoff) if args.handoff else None,
+                allow_unknown_project=args.allow_unknown_project,
+                compile_guard=args.compile_guard,
+                capture_git=args.capture_git,
+            )
         else:
             if not args.disk_only and not args.session:
                 raise pc.PassportError("--source trae 需要 --session <session-id>")
@@ -10708,6 +11997,21 @@ def cmd_probe(args: argparse.Namespace) -> int:
         evidence = cn.write_probe_evidence(
             Path(args.out) if args.out else Path("claude-probe"), result
         )
+    elif args.source == "antigravity":
+        probe = ag.probe_antigravity(
+            Path(args.antigravity_home) if args.antigravity_home else None,
+            max_sessions=getattr(args, "max_sessions", 200),
+        )
+        if args.out:
+            evidence = ag.write_probe_evidence(Path(args.out), probe)
+    elif args.source == "cursor":
+        probe = cu.probe_cursor(
+            Path(args.cursor_home) if args.cursor_home else None,
+            cli_home=Path(args.cursor_cli_home) if args.cursor_cli_home else None,
+            max_sessions=getattr(args, "max_sessions", 200),
+        )
+        if args.out:
+            evidence = cu.write_probe_evidence(Path(args.out), probe)
     else:
         probe = probe_trae(Path(args.trae_home) if args.trae_home else None)
     report = {
@@ -10801,7 +12105,10 @@ def cmd_attach(args: argparse.Namespace) -> int:
     passport = Path(args.passport)
     if args.target == "generic" and not args.out:
         raise AttachError("missing_out", "attach --target generic 需要 --out <目录>")
-    if args.target in ("codex_thread", "claude_workspace", "trae_workspace"):
+    if args.target in (
+        "codex_thread", "claude_workspace", "trae_workspace",
+        "antigravity_workspace", "cursor_workspace",
+    ):
         if not args.repo and not getattr(args, "out", None):
             raise AttachError(
                 "missing_repo", f"attach --target {args.target} 需要 --repo <仓库> 或 --out <输出目录>"
@@ -10859,6 +12166,8 @@ def cmd_attach(args: argparse.Namespace) -> int:
         codex_bin=args.codex_bin,
         codex_home=Path(args.codex_home) if args.codex_home else None,
         claude_bin=args.claude_bin,
+        cursor_bin=getattr(args, "cursor_bin", None),
+        antigravity_bin=getattr(args, "antigravity_bin", None),
         arm_trae_hooks=bool(getattr(args, "arm_trae_hooks", False)),
         trae_hooks_db=getattr(args, "trae_hooks_db", None),
         context_options=context_options or None,
@@ -10923,7 +12232,7 @@ def build_parser() -> argparse.ArgumentParser:
     detach.add_argument(
         "--source",
         required=True,
-        choices=["legacy", "codex", "trae", "claude", "paste"],
+        choices=["legacy", "codex", "trae", "claude", "antigravity", "cursor", "paste"],
     )
     detach.add_argument("--bundle", help="legacy 来源：.agenttransfer、handoff.json 或解包目录")
     detach.add_argument(
@@ -10968,6 +12277,9 @@ def build_parser() -> argparse.ArgumentParser:
     detach.add_argument("--out", required=True, help="输出 Passport 目录")
     detach.add_argument("--codex-home", help="可选：覆盖 Codex 本地存储目录")
     detach.add_argument("--trae-home", help="可选：覆盖 TRAE 本地存储目录")
+    detach.add_argument("--antigravity-home", help="可选：覆盖 Antigravity 本地存储目录（~/.gemini/antigravity）")
+    detach.add_argument("--cursor-home", help="可选：覆盖 Cursor 用户目录（.../Cursor/User）")
+    detach.add_argument("--cursor-cli-home", help="可选：覆盖 Cursor ~/.cursor transcript 目录")
     detach.add_argument(
         "--trae-hooks-db",
         help="trae：Hooks 采集库路径（默认 AGENTTRANSFER_TRAE_HOOK_DB 或默认数据目录）",
@@ -10998,11 +12310,15 @@ def build_parser() -> argparse.ArgumentParser:
     detach.set_defaults(func=cmd_detach)
 
     probe = sub.add_parser("probe", help="只读探测真实源存储位置与字段")
-    probe.add_argument("--source", required=True, choices=["codex", "trae", "claude"])
+    probe.add_argument("--source", required=True, choices=["codex", "trae", "claude", "antigravity", "cursor"])
     probe.add_argument("--session", help="可选：查看指定会话的元数据")
     probe.add_argument("--session-file", help="claude：仅测试/离线样本使用的会话 JSONL 文件")
     probe.add_argument("--codex-home", help="可选：覆盖 Codex 本地存储目录")
     probe.add_argument("--trae-home", help="可选：覆盖 TRAE 本地存储目录")
+    probe.add_argument("--antigravity-home", help="可选：覆盖 Antigravity 本地存储目录")
+    probe.add_argument("--cursor-home", help="可选：覆盖 Cursor 用户目录")
+    probe.add_argument("--cursor-cli-home", help="可选：覆盖 Cursor ~/.cursor transcript 目录")
+    probe.add_argument("--max-sessions", type=int, default=200, help="可选：最多列出会话数（默认 200）")
     probe.add_argument(
         "--claude-home", help="可选：覆盖 Claude Code 本地存储目录（CLAUDE_CONFIG_DIR）"
     )
@@ -11070,6 +12386,8 @@ def build_parser() -> argparse.ArgumentParser:
     attach.add_argument(
         "--claude-bin", help="claude_workspace：Claude Code CLI 路径（用于验证 MCP 配置面）"
     )
+    attach.add_argument("--cursor-bin", help="cursor_workspace：Cursor 可执行文件路径")
+    attach.add_argument("--antigravity-bin", help="antigravity_workspace：Antigravity 可执行文件路径")
     attach.add_argument(
         "--dry-run",
         action="store_true",

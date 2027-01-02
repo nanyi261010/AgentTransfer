@@ -130,6 +130,18 @@ def key_for_trae(session_id: str) -> str:
     return f"trae:{session_id}"
 
 
+def key_for_antigravity(session_id: str) -> str:
+    if not valid_session_id(session_id):
+        raise DetachJobError("bad_session", "Antigravity 会话 ID 不合法。", repr(session_id))
+    return f"antigravity:{session_id}"
+
+
+def key_for_cursor(session_id: str) -> str:
+    if not valid_session_id(session_id):
+        raise DetachJobError("bad_session", "Cursor 会话 ID 不合法。", repr(session_id))
+    return f"cursor:{session_id}"
+
+
 def sha256_path(path: str | Path) -> str:
     target = Path(path)
     try:

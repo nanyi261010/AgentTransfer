@@ -42,6 +42,8 @@ BACKEND_TOOLS = (
     "passport_mcp.py",
     "codex_native.py",
     "claude_native.py",
+    "cursor_native.py",
+    "antigravity_native.py",
     "claude_integrations.py",
     "detach_jobs.py",
     "zstd_backend.py",

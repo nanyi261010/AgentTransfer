@@ -24,8 +24,15 @@ TOOLS = Path(__file__).resolve().parent
 DATA_LAYER_VERSION = "agenttransfer.data.v2"
 SCHEMA_VERSION = 2
 TZ = timezone(timedelta(hours=8))
-SOURCE_LABELS = {"codex": "Codex", "claude": "Claude Code", "trae": "TRAE"}
+SOURCE_LABELS = {
+    "codex": "Codex",
+    "claude": "Claude Code",
+    "trae": "TRAE",
+    "cursor": "Cursor",
+    "antigravity": "Antigravity",
+}
 SOURCE_ORDER = ("codex", "claude", "trae")
+FIVE_SOURCE_ORDER = ("codex", "claude", "trae", "antigravity", "cursor")
 BUSY_TIMEOUT_SECONDS = 5.0
 RETRY_DELAYS = (0.05, 0.10, 0.20, 0.40, 0.80, 1.20)
 

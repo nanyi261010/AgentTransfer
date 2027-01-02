@@ -253,12 +253,12 @@
       const extra = (S.overview.extra_sources || []).find((item) => item.id === source);
       if (extra) return extra.label || source;
     }
-    return { codex: "Codex", claude: "Claude Code", trae: "TRAE", imported: "导入的会话" }[source] || source || "未知";
+    return { codex: "Codex", claude: "Claude Code", cursor: "Cursor", antigravity: "Antigravity", trae: "TRAE", imported: "导入的会话" }[source] || source || "未知";
   }
 
   function sourceBadge(source, label) {
     const text = label || sourceLabel(source);
-    const cls = ["codex", "claude", "trae", "imported"].includes(source) ? source : "";
+    const cls = ["codex", "claude", "cursor", "antigravity", "trae", "imported"].includes(source) ? source : "";
     return '<span class="source-badge ' + cls + '">' + esc(text) + "</span>";
   }
 
@@ -655,12 +655,13 @@
     if (!ov) return;
     const counts = ov.counts || {};
     const activeSources = (ov.sources || []).filter((item) => item.connection_state === "recording").length;
+    const totalSources = (ov.sources || []).length || 3;
     $("home-empty").hidden = Number(counts.sessions || 0) > 0;
     $("home-stats").innerHTML = [
       ["项目", fmtNum(counts.projects), "来自真实会话目录与 Git 身份"],
-      ["会话", fmtNum(counts.sessions), "Codex · Claude · TRAE 统一索引"],
+      ["会话", fmtNum(counts.sessions), "Codex · Claude · Cursor · Antigravity · TRAE 统一索引"],
       ["消息", fmtNum(counts.messages), "工具调用 " + fmtNum(counts.tool_calls) + " 次"],
-      ["已连接来源", activeSources + " / 3", "按真实检测与索引结果计数"],
+      ["已连接来源", activeSources + " / " + totalSources, "按真实检测与索引结果计数"],
     ].map(([label, value, sub]) => (
       '<div class="stat-card"><div class="stat-label">' + esc(label) +
       '</div><div class="stat-value">' + esc(value) +
@@ -1994,7 +1995,7 @@
   // ------------------------------------------------------------------
   function switchToolLabel(toolId) {
     const item = ((S.switchOptions && S.switchOptions.sources) || []).find((s) => s.id === toolId);
-    const names = { codex: "Codex", claude: "Claude Code", trae: "TRAE" };
+    const names = { codex: "Codex", claude: "Claude Code", cursor: "Cursor", antigravity: "Antigravity", trae: "TRAE" };
     return (item && item.label) || names[toolId] || toolId || "—";
   }
 
@@ -2023,7 +2024,7 @@
     if (!select) return;
     const targets = (S.switchOptions && S.switchOptions.targets) || [];
     if (!S.switchTarget || S.switchTarget === S.switchSource || !targets.some((t) => t.id === S.switchTarget)) {
-      const preferred = ["claude", "trae", "codex"].find(
+      const preferred = ["claude", "trae", "cursor", "antigravity", "codex"].find(
         (id) => id !== S.switchSource && targets.some((t) => t.id === id)
       );
       S.switchTarget = preferred || ((targets.find((t) => t.id !== S.switchSource) || {}).id) || "";

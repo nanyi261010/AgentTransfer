@@ -2,7 +2,7 @@
 
 <p align="center">
   <strong>Local-first Project & Session Handoff Cabin for AI Coding Agents</strong><br>
-  Move an in-progress coding task across <b>Codex ↔ Claude Code ↔ TRAE</b> (or across machines and teammates) — preserving uncommitted Git state, architectural rules, and verified evidence inside an isolated <code>git worktree</code> without blowing up your context window.
+  Move an in-progress coding task across <b>Claude Code ↔ Codex ↔ Cursor ↔ Antigravity ↔ TRAE</b> (or across machines and teammates) — preserving uncommitted Git state, architectural rules, and verified evidence inside an isolated <code>git worktree</code> without blowing up your context window.
 </p>
 
 <p align="center">
@@ -16,13 +16,13 @@
 
 ## The Problem
 
-When you are halfway through building a feature with an AI coding agent and hit a rate limit, switch tools (**Codex ↔ Claude Code ↔ TRAE**), move from a desktop PC to a laptop, or hand the task to a teammate:
+When you are halfway through building a feature with an AI coding agent and hit a rate limit, switch tools (**Claude Code ↔ Codex ↔ Cursor ↔ Antigravity ↔ TRAE**), move from a desktop PC to a laptop, or hand the task to a teammate:
 
 - **Copy-pasting a 50-page transcript** floods the new context window with sub-agent noise and risks leaking `.env` secrets or tokens.
 - **Pushing only a `git diff` or an LLM-written `handoff.md`** loses uncommitted untracked files, silently drops negative constraints ("do NOT touch frozen tests", "we tried approach X and abandoned it"), and gives you zero integrity guarantees.
 
 **AgentTransfer** solves this locally with **zero cloud uploads by default**:
-1. **Extract & Denoise**: Reads local session stores from Codex (`state_5.sqlite` + `.jsonl`/`.zst`), Claude Code / Desktop (`JSONL` + real host path resolution), and TRAE (Hooks capture), filtering out background sub-agent clutter.
+1. **Extract & Denoise**: Reads local session stores across Codex (`state_5.sqlite` + `.jsonl`/`.zst`), Claude Code / Desktop (`JSONL` + real host path resolution), Cursor (`cursorDiskKV` primary-key range queries + `workspaceStorage`), Google Antigravity (`conversation_summaries.db` + `transcript_full.jsonl` backfill), and TRAE (Hooks capture), filtering out background sub-agent clutter.
 2. **Redact & Package**: Redacts secrets/tokens deterministically, captures staged/unstaged/untracked code changes, and builds a SHA-256 verified **Agent Passport** (`agentpassport.v0`).
 3. **Budget & Isolate**: Verifies the package read-only, compiles a lean startup entrypoint (`AGENTTRANSFER_HANDOFF.md`) under a **default 8,000-token budget** (`agenttransfer.context-plan.v1`), restores the code into an **isolated `git worktree`** (never polluting your original repo), and exposes the full segmented `history/` on demand via an embedded **MCP Server**.
 
@@ -35,7 +35,7 @@ When you are halfway through building a feature with an AI coding agent and hit 
 1. **Read-only Preflight & 8k Context Compression** (`12.9k → 3.5k tokens`, extracted rules & decisions, redaction audit, `worktree` strategy):
    ![Inspect Summary](docs/assets/showcase-02-inspect-budget.jpg)
 
-2. **Target Host Selection & Isolated Worktree Setup** (TRAE Workspace, Claude Code Workspace, Experimental Codex Thread, or Materials-Only):
+2. **Target Host Selection & Isolated Worktree Setup** (TRAE, Claude Code, Cursor, Antigravity Workspaces, Experimental Codex Thread, or Materials-Only):
    ![Target Selection](docs/assets/showcase-03-targets-worktree.png)
 
 3. **Immediate First-Turn Continuity in TRAE** (isolated `worktree`, zero original repo pollution):
@@ -71,6 +71,8 @@ Exposes standard `stdio` JSON-RPC 2.0 tools (`passport_get_context`, `passport_o
 
 ```bash
 PYTHONUTF8=1 python -m unittest \
+  tools/test_phase31_antigravity.py \
+  tools/test_phase31_cursor.py \
   tools/test_zstd_backend.py \
   tools/test_s7_4_claude_agent_sessions.py \
   tools/test_phase20_trae_hooks.py \

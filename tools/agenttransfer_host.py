@@ -49,10 +49,12 @@ else:
 sys.path.insert(0, str(TOOLS))
 
 import agenttransfer  # noqa: E402
+import antigravity_native as ag  # noqa: E402
 import attach_dispatch  # noqa: E402
 import claude_native as cn  # noqa: E402
 import context_filter as cf  # noqa: E402
 import context_history as ch  # noqa: E402
+import cursor_native as cu  # noqa: E402
 import detach_jobs as dj  # noqa: E402
 import host_integrations  # noqa: E402
 import missing_view as mv  # noqa: E402
@@ -255,10 +257,16 @@ def _latest_value(rows: list[dict]) -> str | None:
     return max(values) if values else None
 
 
-def detect_sources(home: Path | None = None, env: dict | None = None) -> dict:
+def detect_sources(
+    home: Path | None = None,
+    env: dict | None = None,
+    *,
+    include_new: bool = False,
+) -> dict:
     """Read-only source detection for the landing page.
 
     Never raises for a missing/unreadable source; each row reports what it found.
+    Legacy callers keep the three-source contract unless include_new=True.
     """
     home = (home or Path.home()).expanduser()
     env = os.environ if env is None else env
@@ -308,6 +316,99 @@ def detect_sources(home: Path | None = None, env: dict | None = None) -> dict:
         "detail": codex_detail,
         "hidden": codex_hidden,
     })
+
+    if include_new:
+        cur_env = dict(env)
+        cur_user_explicit = None
+        if not str(cur_env.get("CURSOR_USER_DIR") or "").strip():
+            if sys.platform.startswith("win"):
+                appdata_value = str(cur_env.get("APPDATA") or "").strip()
+                if appdata_value:
+                    cur_user_explicit = Path(appdata_value) / "Cursor" / "User"
+                elif home != Path.home():
+                    cur_user_explicit = home / "AppData" / "Roaming" / "Cursor" / "User"
+            elif sys.platform == "darwin" and home != Path.home():
+                cur_user_explicit = home / "Library" / "Application Support" / "Cursor" / "User"
+            elif home != Path.home():
+                cur_user_explicit = home / ".config" / "Cursor" / "User"
+        cur_user = cu.resolve_cursor_user_dir(cur_user_explicit, cur_env)
+        if (
+            not str(cur_env.get("CURSOR_CLI_HOME") or "").strip()
+            and not str(cur_env.get("CURSOR_TRANSCRIPT_HOME") or "").strip()
+            and home != Path.home()
+        ):
+            cur_cli = home / ".cursor"
+        else:
+            cur_cli = cu.resolve_cursor_cli_home(None, cur_env)
+        cursor_detected = cu.detect_cursor(cur_user, cur_env)
+        cursor_sessions: list[dict] = []
+        cursor_hidden = 0
+        cursor_detail = ""
+        try:
+            cursor_sessions, cursor_limits = cu.scan_sessions(
+                cur_user, max_sessions=200, env=cur_env, cli_home=cur_cli
+            )
+            cursor_visible = [item for item in cursor_sessions if item.get("visible", True)]
+            cursor_hidden = len(cursor_sessions) - len(cursor_visible)
+            cursor_sessions = cursor_visible
+            cursor_detail = cursor_limits[0] if cursor_limits and not cursor_sessions else ""
+            if cursor_hidden and not cursor_detail:
+                cursor_detail = f"已隐藏 {cursor_hidden} 条空会话/归档草稿"
+        except (OSError, ValueError) as exc:
+            cursor_detail = f"读取 Cursor 会话失败：{type(exc).__name__}"
+        cursor_found = bool(cursor_detected.get("found"))
+        sources.append({
+            "source": "cursor",
+            "label": "Cursor",
+            "found": cursor_found,
+            "path": (
+                str(cursor_detected.get("home"))
+                if cursor_found and cursor_detected.get("home")
+                else (str(cur_cli) if cursor_sessions else None)
+            ),
+            "sessions": len(cursor_sessions),
+            "latest": _latest_value(cursor_sessions),
+            "detail": cursor_detail,
+            "hidden": cursor_hidden,
+            "cursor_home": str(cur_user),
+            "cursor_cli_home": str(cur_cli),
+        })
+
+        ag_env = dict(env)
+        if (
+            not str(ag_env.get("ANTIGRAVITY_HOME") or "").strip()
+            and home != Path.home()
+        ):
+            ag_home = home / ".gemini" / "antigravity"
+        else:
+            ag_home = ag.resolve_antigravity_home(None, ag_env)
+        ag_detected = ag.detect_antigravity(ag_home, ag_env)
+        ag_sessions: list[dict] = []
+        ag_hidden = 0
+        ag_detail = ""
+        try:
+            ag_all, ag_limits = ag.scan_sessions(ag_home, max_sessions=200, env=ag_env)
+            ag_visible = [item for item in ag_all if item.get("visible", True)]
+            ag_hidden = len(ag_all) - len(ag_visible)
+            ag_sessions = ag_visible
+            ag_detail = ag_limits[0] if ag_limits and not ag_sessions else ""
+            if ag_hidden and not ag_detail:
+                ag_detail = f"已隐藏 {ag_hidden} 条后台子代理/执行记录"
+        except (OSError, ValueError) as exc:
+            ag_detail = f"读取 Antigravity 会话失败：{type(exc).__name__}"
+        sources.append({
+            "source": "antigravity",
+            "label": "Antigravity",
+            "found": bool(ag_detected.get("found")),
+            "path": str(ag_home) if ag_detected.get("found") else None,
+            "sessions": len(ag_sessions),
+            "latest": _latest_value(ag_sessions),
+            "detail": ag_detail,
+            "hidden": ag_hidden,
+            "antigravity_home": str(ag_home),
+            "summary_db_found": bool(ag_detected.get("summary_db_found")),
+            "cli": ag_detected.get("cli") or {},
+        })
 
     trae = find_trae()
     appdata = str(env.get("APPDATA") or "").strip()
@@ -703,6 +804,7 @@ class HostState:
         self.detach_last: dict | None = None
         self.last_export: dict | None = None
         self.last_trae_open: dict | None = None
+        self.last_native_open: dict[str, dict] = {}
         self.exit_hook = None
         self.last_dirs = {
             "bundle": str(Path.home()),
@@ -714,6 +816,9 @@ class HostState:
             "a_repo": str(Path.home()),
             "claude_home": str(Path.home()),
             "codex_home": str(Path.home()),
+            "antigravity_home": str(Path.home()),
+            "cursor_home": str(Path.home()),
+            "cursor_cli_home": str(Path.home()),
             "detach_out": str(Path.home()),
             "detach_repo": str(Path.home()),
             "detach_bundle": str(Path.home()),
@@ -888,6 +993,9 @@ class Api:
             "a_repo": ("选择 A 的 Git 工作区", "a_repo"),
             "claude_home": ("选择 Claude Code 本地存储目录（只读）", "claude_home"),
             "codex_home": ("选择 Codex 本地存储目录（只读）", "codex_home"),
+            "cursor_home": ("选择 Cursor User 目录（只读）", "cursor_home"),
+            "cursor_cli_home": ("选择 Cursor CLI transcript 目录（只读）", "cursor_cli_home"),
+            "antigravity_home": ("选择 Antigravity 数据目录（只读）", "antigravity_home"),
             "detach_out": ("选择交接包保存位置（新文件夹或空文件夹）", "detach_out"),
             "detach_repo": ("选择剥离时关联的 Git 仓库（可选）", "detach_repo"),
             "detach_bundle": ("选择 legacy 解包目录", "detach_bundle"),
@@ -1099,6 +1207,122 @@ class Api:
             )
         return result
 
+    def _passport_open_native(
+        self,
+        body: dict,
+        *,
+        target: str,
+        label: str,
+        opener,
+        missing_code: str,
+        failed_code: str,
+    ) -> dict:
+        workspace_value = str(body.get("workspace") or "").strip()
+        workspace: Path | None = None
+        if workspace_value:
+            workspace = self._absolute_path(workspace_value, f"{label} 工作区路径")
+        else:
+            with self.state.lock:
+                attach = copy.deepcopy(getattr(self.state, "passport_attach", None))
+            attach_target = str((attach or {}).get("target") or "").strip()
+            if attach and str(attach.get("workspace") or "").strip() and (
+                not attach_target or attach_target == target
+            ):
+                workspace = Path(str(attach["workspace"]))
+            else:
+                try:
+                    report = self.state.require_report()
+                except HostError:
+                    report = {}
+                candidate = str((report.get("next") or {}).get("open_directory") or "").strip()
+                if candidate:
+                    workspace = Path(candidate)
+        if workspace is None:
+            raise HostError("no_workspace", f"当前没有可打开的 {label} 工作区。", "workspace")
+        workspace = workspace.expanduser().resolve()
+        if not workspace.is_dir():
+            raise HostError("missing_workspace", f"{label} 工作区目录不存在。", str(workspace))
+        evidence = pc.project_code_evidence(workspace)
+        if not evidence.get("has_project_code"):
+            raise HostError(
+                "project_code_required",
+                f"该目录不包含项目源码（只有交接材料或是空目录），不会作为 {label} 项目打开。",
+                str(workspace),
+            )
+        workspace_key = str(workspace)
+        debounce_key = f"{target}:{workspace_key}"
+        with self.state.lock:
+            last = self.state.last_native_open.get(debounce_key)
+            if (
+                last
+                and last.get("workspace") == workspace_key
+                and time.time() - float(last.get("at") or 0) < 600
+            ):
+                return {
+                    "requested": True,
+                    "opened": True,
+                    "already_open": True,
+                    "mode": "debounced",
+                    "workspace": workspace_key,
+                    "native_session": False,
+                    "note": f"这个工作区刚刚已经用 {label} 打开过，本次没有重复启动。",
+                }
+        result = opener(workspace)
+        if not result.get("opened"):
+            code = result.get("error") or failed_code
+            if code == "project_code_required":
+                raise HostError(
+                    "project_code_required",
+                    str(result.get("note") or "目录不包含项目源码。"),
+                    str(workspace),
+                )
+            if code == "workspace_missing":
+                raise HostError("missing_workspace", f"{label} 工作区目录不存在。", str(workspace))
+            if code in ("cursor_not_found", "antigravity_not_found"):
+                raise HostError(
+                    missing_code,
+                    f"没有找到 {label} 的可执行文件。",
+                    result.get("note") or str(workspace),
+                )
+            raise HostError(
+                failed_code,
+                f"启动 {label} 失败。",
+                result.get("detail") or result.get("note") or str(workspace),
+            )
+        with self.state.lock:
+            self.state.last_native_open[debounce_key] = {
+                "workspace": workspace_key,
+                "at": time.time(),
+            }
+        out = dict(result)
+        out["already_open"] = False
+        return out
+
+    def passport_open_cursor(self, body: dict) -> dict:
+        return self._passport_open_native(
+            body,
+            target="cursor_workspace",
+            label="Cursor",
+            opener=lambda ws: passport_cli.open_cursor_workspace(
+                ws, cursor_bin=str(body.get("cursor_bin") or "").strip() or None
+            ),
+            missing_code="cursor_missing",
+            failed_code="cursor_failed",
+        )
+
+    def passport_open_antigravity(self, body: dict) -> dict:
+        return self._passport_open_native(
+            body,
+            target="antigravity_workspace",
+            label="Antigravity",
+            opener=lambda ws: passport_cli.open_antigravity_workspace(
+                ws,
+                antigravity_bin=str(body.get("antigravity_bin") or "").strip() or None,
+            ),
+            missing_code="antigravity_missing",
+            failed_code="antigravity_failed",
+        )
+
     def passport_open(self, body: dict) -> dict:
         """Open a Passport dir, or delegate an old package to legacy bundle/open."""
         path_value = (body.get("path") or "").strip()
@@ -1219,7 +1443,7 @@ class Api:
         if target not in attach_dispatch.TARGETS:
             raise HostError(
                 "bad_target",
-                "attach 目标必须是 generic、trae_workspace、claude_workspace 或 codex_thread。",
+                "attach 目标必须是 generic、trae_workspace、claude_workspace、codex_thread、cursor_workspace 或 antigravity_workspace。",
                 target,
             )
         # TRAE 只手写工作区时桌面端不会自动出现，默认创建完成后直接打开工作区。
@@ -1233,6 +1457,8 @@ class Api:
         codex_bin = None
         codex_home = None
         claude_bin = str(body.get("claude_bin") or "").strip() or None
+        cursor_bin = str(body.get("cursor_bin") or "").strip() or None
+        antigravity_bin = str(body.get("antigravity_bin") or "").strip() or None
         try:
             if target == "generic":
                 out = self._absolute_path(body.get("out") or "", "generic 输出目录")
@@ -1241,7 +1467,7 @@ class Api:
                 if not repo_value:
                     raise HostError(
                         "project_required",
-                        "三端接手只支持关联真实项目：请选择包含项目源码的目录（优先 Git 仓库）。纯对话请在会话中心查看、搜索或归档。",
+                        "接手只支持关联真实项目：请选择包含项目源码的目录（优先 Git 仓库）。纯对话请在会话中心查看、搜索或归档。",
                         "repo_required",
                     )
                 repo = self._absolute_path(repo_value, "目标项目目录（包含源码，优先 Git 仓库）")
@@ -1288,6 +1514,8 @@ class Api:
                     codex_bin=codex_bin,
                     codex_home=codex_home,
                     claude_bin=claude_bin,
+                    cursor_bin=cursor_bin,
+                    antigravity_bin=antigravity_bin,
                     timeout=float(timeout_value),
                     arm_trae_hooks=arm_trae_hooks,
                     trae_hooks_db=trae_hooks_db,
@@ -1346,7 +1574,7 @@ class Api:
         if target not in cf.TARGETS:
             raise HostError(
                 "bad_target",
-                "上下文目标必须是 generic、trae_workspace、claude_workspace 或 codex_thread。",
+                "上下文目标必须是 generic、trae_workspace、claude_workspace、codex_thread、cursor_workspace 或 antigravity_workspace。",
                 target,
             )
         repo_value = str(body.get("repo") or "").strip()
@@ -1362,7 +1590,7 @@ class Api:
         if target != "generic" and repo is None:
             raise HostError(
                 "project_required",
-                "三端接手只支持关联真实项目：请选择包含项目源码的目录（优先 Git 仓库）。纯对话请在会话中心查看、搜索或归档。",
+                "接手只支持关联真实项目：请选择包含项目源码的目录（优先 Git 仓库）。纯对话请在会话中心查看、搜索或归档。",
                 "repo_required",
             )
         try:
@@ -1531,15 +1759,38 @@ class Api:
     def _detach_home(self, body: dict, source: str) -> Path:
         value = str(body.get(f"{source}_home") or "").strip()
         if not value:
-            return (
-                cn.resolve_claude_home(None)
-                if source == "claude"
-                else Path.home() / ".codex"
-            )
+            source_paths = self.state.source_paths or {}
+            value = str(source_paths.get(f"{source}_home") or "").strip()
+        if not value:
+            if source == "claude":
+                return cn.resolve_claude_home(None)
+            if source == "codex":
+                return Path.home() / ".codex"
+            if source == "antigravity":
+                return ag.resolve_antigravity_home(None)
+            if source == "cursor":
+                return cu.resolve_cursor_user_dir(None)
+            raise HostError("bad_source", "未知的来源。", source)
         path = self._absolute_path(value, f"{source} home")
+        if source == "cursor":
+            resolved = cu.resolve_cursor_user_dir(path)
+            if resolved.is_dir():
+                return resolved
         if not path.exists() or not path.is_dir():
             raise HostError("source_unavailable", f"{source} home 不存在。", str(path))
         return path
+
+    def _cursor_cli_home(self, body: dict) -> Path:
+        value = str(body.get("cursor_cli_home") or "").strip()
+        if not value:
+            source_paths = self.state.source_paths or {}
+            value = str(source_paths.get("cursor_cli_home") or "").strip()
+        if value:
+            path = self._absolute_path(value, "cursor cli home")
+            if not path.exists() or not path.is_dir():
+                raise HostError("source_unavailable", "cursor cli home 不存在。", str(path))
+            return path
+        return cu.resolve_cursor_cli_home(None)
 
     def _trae_hooks_db(self, body: dict) -> Path:
         value = str(body.get("trae_hooks_db") or "").strip()
@@ -1760,10 +2011,18 @@ class Api:
 
     def _detach_source(self, body: dict) -> dict:
         source = str(body.get("source") or "").strip()
-        if source not in ("claude", "codex", "legacy", "trae", "paste"):
+        if source not in (
+            "claude",
+            "codex",
+            "legacy",
+            "trae",
+            "paste",
+            "antigravity",
+            "cursor",
+        ):
             raise HostError(
                 "bad_source",
-                "来源必须是 claude、codex、legacy、trae 或 paste。",
+                "来源必须是 claude、codex、legacy、trae、paste、antigravity 或 cursor。",
                 source,
             )
         session_id = str(body.get("session_id") or "").strip()
@@ -1900,6 +2159,119 @@ class Api:
                 }
             )
             self.state.last_dirs["codex_home"] = str(home.parent if home.name else home)
+            return info
+        if source == "antigravity":
+            if not session_ids:
+                raise HostError("bad_session", "Antigravity 会话 ID 不合法。", session_id)
+            for sid in session_ids:
+                if not dj.valid_session_id(sid):
+                    raise HostError("bad_session", "Antigravity 会话 ID 不合法。", sid)
+            home = self._detach_home(body, "antigravity")
+            detected = ag.detect_antigravity(home)
+            if not detected.get("found"):
+                raise HostError(
+                    "source_unavailable",
+                    "Antigravity 源不可用；不回退 legacy。",
+                    str(home),
+                )
+            sessions, limitations = ag.scan_sessions(home, max_sessions=10000)
+            by_id = {item.get("session_id"): item for item in sessions}
+            project_keys = []
+            for sid in session_ids:
+                item = by_id.get(sid)
+                if item is None:
+                    raise HostError("bad_session", "会话不在 Antigravity 存储中。", sid)
+                key_value = _cwd_key(item.get("project_path") or item.get("cwd"))
+                if not key_value:
+                    key_value = (
+                        f"project:{item.get('project')}"
+                        if item.get("project")
+                        else "ungrouped"
+                    )
+                project_keys.append(key_value)
+            if len(set(project_keys)) > 1:
+                raise HostError(
+                    "mixed_projects",
+                    "一次只能选择同一个项目下的 Antigravity 会话。",
+                    "；".join(f"{sid[:12]} → {key}" for sid, key in zip(session_ids, project_keys)),
+                )
+            try:
+                base_key = dj.key_for_antigravity(session_ids[0])
+            except dj.DetachJobError as exc:
+                raise HostError(exc.code, exc.message, exc.detail) from exc
+            info.update(
+                {
+                    "session_id": session_ids[0],
+                    "session_ids": session_ids,
+                    "home": home,
+                    "key": _multi_key("antigravity", base_key),
+                    "source_doc": {
+                        "kind": "antigravity",
+                        "session_id": session_ids[0],
+                        "session_ids": session_ids,
+                    },
+                }
+            )
+            self.state.last_dirs["antigravity_home"] = str(home.parent if home.name else home)
+            return info
+        if source == "cursor":
+            if not session_ids:
+                raise HostError("bad_session", "Cursor 会话 ID 不合法。", session_id)
+            for sid in session_ids:
+                if not dj.valid_session_id(sid):
+                    raise HostError("bad_session", "Cursor 会话 ID 不合法。", sid)
+            home = self._detach_home(body, "cursor")
+            cli_home = self._cursor_cli_home(body)
+            detected = cu.detect_cursor(home)
+            sessions, limitations = cu.scan_sessions(
+                home, max_sessions=10000, cli_home=cli_home
+            )
+            if not detected.get("found") and not sessions:
+                raise HostError(
+                    "source_unavailable",
+                    "Cursor 源不可用；不回退 legacy。",
+                    str(home),
+                )
+            by_id = {item.get("session_id"): item for item in sessions}
+            project_keys = []
+            for sid in session_ids:
+                item = by_id.get(sid)
+                if item is None:
+                    raise HostError("bad_session", "会话不在 Cursor 存储中。", sid)
+                key_value = _cwd_key(item.get("project_path") or item.get("cwd"))
+                if not key_value:
+                    key_value = (
+                        f"project:{item.get('project')}"
+                        if item.get("project")
+                        else "ungrouped"
+                    )
+                project_keys.append(key_value)
+            if len(set(project_keys)) > 1:
+                raise HostError(
+                    "mixed_projects",
+                    "一次只能选择同一个项目下的 Cursor 会话。",
+                    "；".join(f"{sid[:12]} → {key}" for sid, key in zip(session_ids, project_keys)),
+                )
+            try:
+                base_key = dj.key_for_cursor(session_ids[0])
+            except dj.DetachJobError as exc:
+                raise HostError(exc.code, exc.message, exc.detail) from exc
+            info.update(
+                {
+                    "session_id": session_ids[0],
+                    "session_ids": session_ids,
+                    "home": home,
+                    "cursor_cli_home": cli_home,
+                    "key": _multi_key("cursor", base_key),
+                    "source_doc": {
+                        "kind": "cursor",
+                        "session_id": session_ids[0],
+                        "session_ids": session_ids,
+                        "cursor_cli_home": str(cli_home),
+                    },
+                }
+            )
+            self.state.last_dirs["cursor_home"] = str(home.parent if home.name else home)
             return info
         if source == "trae":
             repo_value = str(body.get("repo") or "").strip()
@@ -2113,10 +2485,18 @@ class Api:
 
     def passport_detach_env(self, body: dict) -> dict:
         source = str(body.get("source") or "").strip()
-        if source not in ("claude", "codex", "legacy", "trae", "paste"):
+        if source not in (
+            "claude",
+            "codex",
+            "legacy",
+            "trae",
+            "paste",
+            "antigravity",
+            "cursor",
+        ):
             raise HostError(
                 "bad_source",
-                "来源必须是 claude、codex、legacy、trae 或 paste。",
+                "来源必须是 claude、codex、legacy、trae、paste、antigravity 或 cursor。",
                 source,
             )
         if source == "trae":
@@ -2133,6 +2513,66 @@ class Api:
                     "只识别显式角色前缀（用户：/助手：/User:/Assistant: 等），其余保持 unknown。",
                 ],
                 "max_sessions": 0,
+            }
+        if source == "antigravity":
+            home = self._detach_home(body, "antigravity")
+            detected = ag.detect_antigravity(home)
+            sessions, limitations = ag.session_summaries(home, max_sessions=200)
+            sessions_out = []
+            for item in sessions:
+                row = dict(item)
+                row["source"] = "antigravity"
+                sessions_out.append(row)
+            hidden = sum(1 for item in sessions_out if not item.get("visible", True))
+            self.state.last_dirs["antigravity_home"] = str(home.parent if home.name else home)
+            return {
+                "source": "antigravity",
+                "available": bool(detected.get("found")),
+                "home": str(home.resolve()),
+                "cli": ag.detect_antigravity_cli(),
+                "sessions": sessions_out,
+                "limitations": limitations,
+                "max_sessions": 200,
+                "hidden_count": hidden,
+                "summary_db_found": bool(detected.get("summary_db_found")),
+                "source_layer": (
+                    "conversation_summaries_db"
+                    if detected.get("summary_db_found")
+                    else "brain_transcript"
+                ),
+            }
+        if source == "cursor":
+            home = self._detach_home(body, "cursor")
+            cli_home = self._cursor_cli_home(body)
+            detected = cu.detect_cursor(home)
+            query_log: list = []
+            sessions, limitations = cu.session_summaries(
+                home, max_sessions=200, cli_home=cli_home, query_log=query_log
+            )
+            sessions_out = []
+            for item in sessions:
+                row = dict(item)
+                row["source"] = "cursor"
+                sessions_out.append(row)
+            hidden = sum(1 for item in sessions_out if not item.get("visible", True))
+            available = bool(detected.get("found") or sessions_out)
+            self.state.last_dirs["cursor_home"] = str(home.parent if home.name else home)
+            return {
+                "source": "cursor",
+                "available": available,
+                "home": str(home.resolve()),
+                "cursor_cli_home": str(cli_home.resolve()),
+                "cli": cu.detect_cursor_cli(),
+                "sessions": sessions_out,
+                "limitations": limitations,
+                "max_sessions": 200,
+                "hidden_count": hidden,
+                "source_layer": (
+                    "cursorDiskKV"
+                    if (home / "globalStorage" / "state.vscdb").is_file()
+                    else "agent_transcripts_jsonl"
+                ),
+                "query_log": list(query_log),
             }
         if source == "claude":
             home = self._detach_home(body, "claude")
@@ -2467,6 +2907,31 @@ class Api:
                         progress=progress,
                         session_ids=source_info.get("session_ids") or None,
                     )
+                elif source_info["source"] == "antigravity":
+                    detach = passport_cli.detach_antigravity(
+                        source_info["session_id"],
+                        out,
+                        antigravity_home=source_info["home"],
+                        repo=str(repo) if repo else None,
+                        handoff=handoff,
+                        allow_unknown_project=allow_unknown_project,
+                        capture_git=capture_git,
+                        progress=progress,
+                        session_ids=source_info.get("session_ids") or None,
+                    )
+                elif source_info["source"] == "cursor":
+                    detach = passport_cli.detach_cursor(
+                        source_info["session_id"],
+                        out,
+                        cursor_home=source_info["home"],
+                        cursor_cli_home=source_info.get("cursor_cli_home"),
+                        repo=str(repo) if repo else None,
+                        handoff=handoff,
+                        allow_unknown_project=allow_unknown_project,
+                        capture_git=capture_git,
+                        progress=progress,
+                        session_ids=source_info.get("session_ids") or None,
+                    )
                 elif source_info["source"] == "paste":
                     detach = passport_cli.detach_paste(
                         source_info.get("paste_text") or "",
@@ -2717,9 +3182,30 @@ class Api:
             raise HostError("no_workspace", f"没有可{action} MCP 配置的工作区。")
         return Path(workspace_value).resolve()
 
+    def _mcp_target(self, body: dict, workspace: Path) -> str:
+        target = str(body.get("target") or "").strip()
+        if not target:
+            attach = self.state.passport_attach or {}
+            target = str(attach.get("target") or "").strip()
+        if target in ("trae_workspace", "cursor_workspace", "antigravity_workspace"):
+            return target
+        if (
+            (workspace / ".cursor" / "mcp.json").exists()
+            or (workspace / ".cursor" / "agenttransfer-mcp.json").is_file()
+        ):
+            return "cursor_workspace"
+        if (workspace / ".agents" / "agenttransfer-mcp.json").is_file():
+            return "antigravity_workspace"
+        return "trae_workspace"
+
     def passport_mcp_remove(self, body: dict) -> dict:
         workspace = self._mcp_workspace(body, "移除")
+        target = self._mcp_target(body, workspace)
         try:
+            if target == "cursor_workspace":
+                return host_integrations.remove_cursor_mcp(workspace)
+            if target == "antigravity_workspace":
+                return host_integrations.remove_antigravity_workspace_mcp(workspace)
             return host_integrations.remove_trae_mcp(workspace)
         except host_integrations.HostIntegrationError as exc:
             detail = json.dumps(exc.details, ensure_ascii=False) if exc.details else ""
@@ -2727,10 +3213,17 @@ class Api:
 
     def passport_mcp_inspect(self, body: dict) -> dict:
         workspace = self._mcp_workspace(body, "检查")
+        target = self._mcp_target(body, workspace)
         run_check = body.get("run_check", False)
         if not isinstance(run_check, bool):
             raise HostError("bad_request", "run_check 必须是布尔值。")
         try:
+            if target == "cursor_workspace":
+                return host_integrations.inspect_cursor_mcp(workspace, run_check=run_check)
+            if target == "antigravity_workspace":
+                return host_integrations.inspect_antigravity_workspace_mcp(
+                    workspace, run_check=run_check
+                )
             return host_integrations.inspect_trae_mcp(workspace, run_check=run_check)
         except host_integrations.HostIntegrationError as exc:
             detail = json.dumps(exc.details, ensure_ascii=False) if exc.details else ""
@@ -2747,7 +3240,16 @@ class Api:
             passport = self._absolute_path(passport_value, "Agent Passport 路径")
             report = self._inspect_passport(passport)
             pc.record_passport_location(passport, report.get("passport_id"))
+        target = self._mcp_target(body, workspace)
         try:
+            if target == "cursor_workspace":
+                return host_integrations.repair_cursor_mcp(
+                    workspace, passport, run_check=run_check
+                )
+            if target == "antigravity_workspace":
+                return host_integrations.repair_antigravity_workspace_mcp(
+                    workspace, passport, run_check=run_check
+                )
             return host_integrations.repair_trae_mcp(
                 workspace, passport, run_check=run_check
             )
@@ -2763,7 +3265,15 @@ class Api:
             self.console._ensure_hooks_current()
         except Exception:  # noqa: BLE001 - hook migration is best effort
             pass
-        return detect_sources()
+        env = dict(os.environ)
+        source_paths = self.state.source_paths or {}
+        if str(source_paths.get("antigravity_home") or "").strip():
+            env["ANTIGRAVITY_HOME"] = str(source_paths["antigravity_home"])
+        if str(source_paths.get("cursor_home") or "").strip():
+            env["CURSOR_USER_DIR"] = str(source_paths["cursor_home"])
+        if str(source_paths.get("cursor_cli_home") or "").strip():
+            env["CURSOR_CLI_HOME"] = str(source_paths["cursor_cli_home"])
+        return detect_sources(env=env, include_new=True)
 
     def _demo_paths(self, passport_sha: str = "") -> dict:
         demo_root = self.state.runtime / "demo"
@@ -4092,6 +4602,12 @@ HISTORY_TOOL_LABELS = {
     "trae_workspace": "TRAE",
     "claude_workspace": "Claude Code",
     "codex_thread": "Codex",
+    "antigravity": "Antigravity",
+    "cursor": "Cursor",
+    "detach_antigravity": "Antigravity",
+    "detach_cursor": "Cursor",
+    "antigravity_workspace": "Antigravity",
+    "cursor_workspace": "Cursor",
     "generic": "通用材料",
 }
 
@@ -4513,6 +5029,8 @@ class Handler(BaseHTTPRequestHandler):
             "passport/context-history": self.api.passport_context_history,
             "passport/context-reconnect": self.api.passport_context_reconnect,
             "passport/open-trae": self.api.passport_open_trae,
+            "passport/open-cursor": self.api.passport_open_cursor,
+            "passport/open-antigravity": self.api.passport_open_antigravity,
             "passport/mcp-remove": self.api.passport_mcp_remove,
             "passport/mcp-inspect": self.api.passport_mcp_inspect,
             "passport/mcp-repair": self.api.passport_mcp_repair,
@@ -4707,6 +5225,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--codex-home", default="", help="Codex 只读数据目录（测试/验收用）")
     parser.add_argument("--claude-home", default="", help="Claude 只读数据目录（测试/验收用）")
     parser.add_argument("--trae-db", default="", help="TRAE Hooks 只读数据库路径（测试/验收用）")
+    parser.add_argument("--antigravity-home", default="", help="Antigravity 只读数据目录（测试/验收用）")
+    parser.add_argument("--cursor-home", default="", help="Cursor User 只读数据目录（测试/验收用）")
+    parser.add_argument("--cursor-cli-home", default="", help="Cursor CLI transcript 只读目录（测试/验收用）")
     parser.add_argument("--open", default="", help="打开 .agentpassport 交接包（文件关联 / 拖入入口）")
     args = parser.parse_args(argv)
 
@@ -4721,6 +5242,9 @@ def main(argv: list[str] | None = None) -> int:
         "codex_home": args.codex_home or None,
         "claude_home": args.claude_home or None,
         "trae_db": args.trae_db or None,
+        "antigravity_home": args.antigravity_home or None,
+        "cursor_home": args.cursor_home or None,
+        "cursor_cli_home": args.cursor_cli_home or None,
     }
     try:
         httpd, api, state = create_server(

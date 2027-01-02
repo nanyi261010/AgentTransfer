@@ -11,7 +11,9 @@ import os
 import sqlite3
 from pathlib import Path
 
+import antigravity_native as ag
 import claude_native as cn
+import cursor_native as cu
 import passport as passport_cli
 import trae_hooks as th
 import unified_store as us
@@ -1143,12 +1145,500 @@ class TraeAdapter(BaseAdapter):
         return derive_trae_bundle(source_session_id, events, self.db_path)
 
 
+class _NativeTranscriptAdapter(BaseAdapter):
+    """Shared message/tool projection for native transcript adapters."""
+
+    capture_method = ""
+
+    def _bundle_from_turns(
+        self,
+        *,
+        source_session_id: str,
+        loaded: dict,
+        turns: list[dict],
+        stats: dict,
+        limitations: list[str],
+        capture_method: str,
+        source_path: str | None,
+        source_sha256: str | None,
+        source_size: int | None,
+        extra_metadata: dict | None = None,
+    ) -> dict:
+        messages = []
+        tool_calls = []
+        seq = 0
+        tc_seq = 0
+        earliest = None
+        latest = None
+        partial = False
+        for turn in turns:
+            role = turn.get("role")
+            timestamp, ts_ok = us.normalize_timestamp(turn.get("created_at"))
+            if timestamp:
+                if earliest is None or timestamp < earliest:
+                    earliest = timestamp
+                if latest is None or timestamp > latest:
+                    latest = timestamp
+            fidelity = turn.get("fidelity")
+            if fidelity not in (None, "full"):
+                partial = True
+            native_ref = turn.get("native_ref") or {}
+            native_id = native_ref.get("value") if isinstance(native_ref, dict) else None
+            if role in ("user", "assistant", "system"):
+                content = turn.get("content")
+                if isinstance(content, str) and content.strip():
+                    seq += 1
+                    msg_limits = []
+                    if turn.get("created_at") and not ts_ok:
+                        _add_limit(msg_limits, "timestamp_unparsed")
+                    if fidelity not in (None, "full"):
+                        _add_limit(msg_limits, "source_fidelity_partial")
+                    messages.append(
+                        {
+                            "seq": seq,
+                            "role": role,
+                            "content": content,
+                            "timestamp": timestamp,
+                            "capture_method": turn.get("capture_method") or capture_method,
+                            "capture_status": "captured" if fidelity in (None, "full") else "partial",
+                            "source_message_id": native_id,
+                            "attachments": [],
+                            "limitations": msg_limits,
+                            "source_ref": {
+                                "kind": "native_step",
+                                "turn_id": turn.get("turn_id"),
+                                "step": native_id or "",
+                            },
+                            "turn_index": turn.get("ordinal"),
+                        }
+                    )
+            for call in turn.get("tool_calls") or []:
+                if not isinstance(call, dict):
+                    continue
+                tc_seq += 1
+                arguments = call.get("arguments")
+                if not isinstance(arguments, dict):
+                    arguments = {}
+                result_excerpt = call.get("result_excerpt")
+                result_ref = call.get("result_ref")
+                if result_ref:
+                    result_source = "result_ref"
+                elif result_excerpt is not None:
+                    result_source = "result_excerpt"
+                else:
+                    result_source = "none"
+                tool_calls.append(
+                    {
+                        "seq": tc_seq,
+                        "source_call_id": call.get("call_id"),
+                        "name": call.get("name") or "unknown",
+                        "arguments": arguments,
+                        "result_excerpt": result_excerpt,
+                        "result_source": result_source,
+                        "status": call.get("status") or "unknown",
+                        "timestamp": timestamp,
+                        "limitations": [],
+                        "metadata": {
+                            "approval": call.get("approval"),
+                            "exit_code": call.get("exit_code"),
+                            "result_ref": result_ref,
+                            "turn_id": turn.get("turn_id"),
+                        },
+                    }
+                )
+        cwd = us.normalize_path_text(loaded.get("cwd") or loaded.get("project_path"))
+        candidates = [
+            str(item)
+            for item in (loaded.get("project_candidates") or [cwd] if cwd else loaded.get("project_candidates") or [])
+            if item
+        ]
+        session = {
+            "title": _title(loaded.get("title") or ""),
+            "title_source": loaded.get("title_source") or "",
+            "preview": _preview(loaded.get("preview") or ""),
+            "cwd": cwd,
+            "project_candidates": candidates,
+            "created_at": earliest,
+            "updated_at": us.normalize_timestamp(loaded.get("updated_at"))[0] or latest,
+            "capture_method": capture_method,
+            "capture_status": "partial" if partial or limitations else "captured",
+            "source_path": source_path,
+            "source_sha256": source_sha256,
+            "source_size": source_size,
+            "record_count": loaded.get("record_count") or len(messages),
+            "metadata": {
+                "native_stats": stats,
+                "source_layer": loaded.get("source_layer"),
+                "visible": loaded.get("visible", True),
+                "hidden_reason": loaded.get("hidden_reason"),
+                **(extra_metadata or {}),
+            },
+            "limitations": list(dict.fromkeys(limitations)),
+        }
+        return {
+            "source": self.source_id,
+            "source_session_id": source_session_id,
+            "session": session,
+            "messages": messages,
+            "tool_calls": tool_calls,
+            "events": [],
+            "limitations": list(dict.fromkeys(limitations)),
+        }
+
+
+class AntigravityAdapter(_NativeTranscriptAdapter):
+    source_id = "antigravity"
+    label = "Antigravity"
+    capture_method = "antigravity_transcript"
+    CAPABILITIES = {
+        "session_list": "verified_from_summary_db",
+        "messages": "verified_from_transcript",
+        "tool_calls": "synthesized_call_ids",
+        "attachments": "metadata_only",
+        "history_sessions": "transcript_only",
+        "approvals": "unavailable",
+        "system_prompt": "missing",
+        "source_access": "read_only_sqlite_or_bounded_snapshot",
+    }
+    BASE_LIMITATIONS = [
+        "Antigravity 仅只读解析 conversation_summaries.db 与 brain/*/transcript.jsonl；优先 mode=ro，Windows 锁且库小于 64MB 时才用临时只读快照",
+        "嵌套子会话、工作流代理（agent_name）、killed、归档与空壳会话计入隐藏数量，不进入统一会话列表",
+        "来源工具调用不含原生 call_id，使用确定性来源坐标（会话语义+step+序号）标记；system_prompt 与逐项审批保持 missing",
+        "不创建、不恢复 Antigravity 原生聊天会话，也不自动执行终端命令",
+    ]
+
+    def __init__(self, home=None, env=None):
+        super().__init__(env)
+        env = os.environ if env is None else env
+        self.home = Path(home) if home else ag.resolve_antigravity_home(None, env)
+
+    def detect(self) -> dict:
+        limitations = list(self.BASE_LIMITATIONS)
+        info = ag.detect_antigravity(self.home, self.env)
+        sessions, list_lims = [], []
+        status = "not_found"
+        if info.get("found"):
+            try:
+                sessions, list_lims = ag.scan_sessions(self.home, max_sessions=200, env=self.env)
+            except Exception as exc:  # noqa: BLE001
+                status = "error"
+                limitations.append(f"读取 Antigravity 会话失败: {type(exc).__name__}: {exc}")
+            else:
+                limitations = _merge_limitations(limitations, list_lims)
+                visible = [item for item in sessions if item.get("visible", True)]
+                hidden = len(sessions) - len(visible)
+                if hidden:
+                    limitations.append(f"已隐藏 {hidden} 条子会话/工作流代理/归档记录")
+                status = "available" if visible else "empty"
+        else:
+            limitations.append(f"未找到 Antigravity 数据目录: {self.home}")
+        visible = [item for item in sessions if item.get("visible", True)]
+        latest = max((str(item.get("updated_at") or "") for item in visible), default="") or None
+        return {
+            "source": self.source_id,
+            "label": self.label,
+            "found": bool(info.get("found")),
+            "data_path": str(self.home),
+            "status": status,
+            "session_count": len(visible),
+            "hidden_count": len(sessions) - len(visible),
+            "latest": latest,
+            "detail": (
+                f"{len(visible)} 个可见会话"
+                if status == "available"
+                else (limitations[-1] if limitations else status)
+            ),
+            "capabilities": self.get_capabilities(),
+            "limitations": limitations,
+            "summary_db_found": bool(info.get("summary_db_found")),
+            "brain_transcripts_found": bool(info.get("brain_transcripts_found")),
+        }
+
+    def list_sessions(self, max_sessions: int = 200, include_hidden: bool = False):
+        sessions, list_lims = ag.scan_sessions(
+            self.home, max_sessions=max(200, int(max_sessions) * 3), env=self.env
+        )
+        limitations = _merge_limitations(self.BASE_LIMITATIONS, list_lims)
+        hidden = [item for item in sessions if not item.get("visible", True)]
+        rows = sessions if include_hidden else [item for item in sessions if item.get("visible", True)]
+        if not include_hidden and hidden:
+            limitations.append(f"已跳过 {len(hidden)} 条子会话/工作流代理/归档记录")
+        output = []
+        for item in rows[:max_sessions]:
+            updated_at, _ok = us.normalize_timestamp(item.get("updated_at"))
+            cwd = us.normalize_path_text(item.get("cwd"))
+            output.append(
+                {
+                    "source": self.source_id,
+                    "source_session_id": item.get("session_id"),
+                    "title": item.get("title") or "",
+                    "title_source": item.get("title_source") or "",
+                    "preview": item.get("preview") or "",
+                    "cwd": cwd,
+                    "updated_at": updated_at or item.get("updated_at"),
+                    "record_count": int(item.get("record_count") or 0),
+                    "capture_method": item.get("capture_method") or self.capture_method,
+                    "capture_status": "captured",
+                    "project_candidates": item.get("project_candidates") or ([cwd] if cwd else []),
+                    "metadata": {
+                        "antigravity_source_layer": item.get("source_layer"),
+                        "visible": bool(item.get("visible", True)),
+                        "hidden_reason": item.get("hidden_reason"),
+                        "agent_name": item.get("agent_name"),
+                        "tool_calls": item.get("tool_calls"),
+                    },
+                    "limitations": list(item.get("limitations") or []),
+                }
+            )
+        return output, limitations
+
+    def read_messages(self, source_session_id: str) -> dict:
+        base = {
+            "source": self.source_id,
+            "source_session_id": source_session_id,
+            "session": {"capture_method": self.capture_method, "capture_status": "unavailable"},
+            "messages": [],
+            "tool_calls": [],
+            "events": [],
+            "limitations": list(self.BASE_LIMITATIONS),
+        }
+        try:
+            loaded = ag.load_session(self.home, source_session_id)
+            turns, _tool_results, stats, detail, turn_lims = ag.build_antigravity_turns(loaded)
+        except Exception as exc:  # noqa: BLE001
+            base["limitations"] = _merge_limitations(
+                self.BASE_LIMITATIONS, [f"读取 Antigravity 会话失败: {type(exc).__name__}: {exc}"]
+            )
+            return base
+        limitations = _merge_limitations(
+            self.BASE_LIMITATIONS, loaded.get("limitations") or [], turn_lims
+        )
+        files = loaded.get("files") or []
+        first = files[0] if files else {}
+        return self._bundle_from_turns(
+            source_session_id=source_session_id,
+            loaded=loaded,
+            turns=turns,
+            stats=stats,
+            limitations=limitations,
+            capture_method=self.capture_method,
+            source_path=loaded.get("path"),
+            source_sha256=first.get("sha256"),
+            source_size=first.get("size"),
+            extra_metadata={
+                "backfilled_fields": detail.get("backfilled_fields"),
+                "partial_reasons": detail.get("partial_reasons"),
+                "redactions": detail.get("redactions"),
+            },
+        )
+
+    def export_context(self, source_session_id: str) -> dict:
+        bundle = self.read_messages(source_session_id)
+        return {
+            "schema_version": DATA_LAYER_VERSION,
+            "source": self.source_id,
+            "source_session_id": source_session_id,
+            "exported_at": us.now_iso(),
+            "session": bundle.get("session") or {},
+            "messages": bundle.get("messages") or [],
+            "tool_calls": bundle.get("tool_calls") or [],
+            "limitations": bundle.get("limitations") or [],
+            "redaction": {"applied": True, "note": "落盘前已执行确定性脱敏"},
+        }
+
+
+class CursorAdapter(_NativeTranscriptAdapter):
+    source_id = "cursor"
+    label = "Cursor"
+    capture_method = "cursor_disk_kv"
+    CAPABILITIES = {
+        "session_list": "verified_cursor_disk_kv",
+        "messages": "verified_cursor_disk_kv",
+        "tool_calls": "verified_toolFormerData",
+        "approvals": "verified_toolFormerData",
+        "attachments": "unavailable",
+        "history_sessions": "verified_cursor_disk_kv_or_jsonl_fallback",
+        "system_prompt": "missing",
+        "source_access": "read_only_indexed_sqlite",
+    }
+    BASE_LIMITATIONS = [
+        "Cursor 仅以 mode=ro 执行 cursorDiskKV 索引范围查询（composerData:* 与 bubbleId:<id>:*）；禁止读取 agentKv:*、checkpointId:*，禁止复制全局库",
+        "全局 state.vscdb 不可用时可只读回退 agent-transcripts JSONL，并在 source_layer 标注 cursor_agent_transcripts_jsonl",
+        "空壳/归档 composer 计入隐藏数量；system_prompt 与目标模型保持 missing/unknown，不猜测",
+        "不创建 Cursor 原生聊天会话，仅在工作区打开文件夹",
+    ]
+
+    def __init__(self, home=None, cli_home=None, env=None):
+        super().__init__(env)
+        env = os.environ if env is None else env
+        self.cursor_home = Path(home) if home else cu.resolve_cursor_user_dir(None, env)
+        self.cli_home = (
+            Path(cli_home) if cli_home else cu.resolve_cursor_cli_home(None, env)
+        )
+
+    def detect(self) -> dict:
+        env = dict(self.env)
+        if self.cli_home:
+            env["CURSOR_CLI_HOME"] = str(self.cli_home)
+        info = cu.detect_cursor(self.cursor_home, env)
+        limitations = list(self.BASE_LIMITATIONS)
+        sessions, list_lims = [], []
+        status = "not_found"
+        if info.get("found"):
+            try:
+                sessions, list_lims = cu.scan_sessions(
+                    self.cursor_home, max_sessions=200, env=env, cli_home=self.cli_home
+                )
+            except Exception as exc:  # noqa: BLE001
+                status = "error"
+                limitations.append(f"读取 Cursor 会话失败: {type(exc).__name__}: {exc}")
+            else:
+                limitations = _merge_limitations(limitations, list_lims)
+                visible = [item for item in sessions if item.get("visible", True)]
+                hidden = len(sessions) - len(visible)
+                if hidden:
+                    limitations.append(f"已隐藏 {hidden} 条空壳或归档会话")
+                status = "available" if visible else "empty"
+        else:
+            limitations.append("未检测到 Cursor 数据目录或全局 state.vscdb（未安装客户端属正常）")
+        visible = [item for item in sessions if item.get("visible", True)]
+        latest = max((str(item.get("updated_at") or "") for item in visible), default="") or None
+        return {
+            "source": self.source_id,
+            "label": self.label,
+            "found": bool(info.get("found")),
+            "data_path": str(self.cursor_home),
+            "status": status,
+            "session_count": len(visible),
+            "hidden_count": len(sessions) - len(visible),
+            "latest": latest,
+            "detail": (
+                f"{len(visible)} 个可见会话"
+                if status == "available"
+                else (limitations[-1] if limitations else status)
+            ),
+            "capabilities": self.get_capabilities(),
+            "limitations": limitations,
+            "global_storage_db_found": bool(info.get("global_storage_db_found")),
+            "workspace_storage_found": bool(info.get("workspace_storage_found")),
+            "transcript_count": int(info.get("transcript_count") or 0),
+        }
+
+    def list_sessions(self, max_sessions: int = 200, include_hidden: bool = False):
+        sessions, list_lims = cu.scan_sessions(
+            self.cursor_home,
+            max_sessions=max(200, int(max_sessions) * 3),
+            env=self.env,
+            cli_home=self.cli_home,
+        )
+        limitations = _merge_limitations(self.BASE_LIMITATIONS, list_lims)
+        hidden = [item for item in sessions if not item.get("visible", True)]
+        rows = sessions if include_hidden else [item for item in sessions if item.get("visible", True)]
+        if not include_hidden and hidden:
+            limitations.append(f"已跳过 {len(hidden)} 条空壳或归档会话")
+        output = []
+        for item in rows[:max_sessions]:
+            updated_at, _ok = us.normalize_timestamp(item.get("updated_at"))
+            cwd = us.normalize_path_text(item.get("cwd"))
+            output.append(
+                {
+                    "source": self.source_id,
+                    "source_session_id": item.get("session_id"),
+                    "title": item.get("title") or "",
+                    "title_source": item.get("title_source") or "",
+                    "preview": item.get("preview") or "",
+                    "cwd": cwd,
+                    "updated_at": updated_at or item.get("updated_at"),
+                    "record_count": int(item.get("record_count") or 0),
+                    "capture_method": item.get("capture_method") or self.capture_method,
+                    "capture_status": "captured",
+                    "project_candidates": item.get("project_candidates") or ([cwd] if cwd else []),
+                    "metadata": {
+                        "cursor_source_layer": item.get("source_layer"),
+                        "visible": bool(item.get("visible", True)),
+                        "hidden_reason": item.get("hidden_reason"),
+                        "tool_calls": item.get("tool_calls"),
+                        "project": item.get("project"),
+                    },
+                    "limitations": list(item.get("limitations") or []),
+                }
+            )
+        return output, limitations
+
+    def read_messages(self, source_session_id: str) -> dict:
+        base = {
+            "source": self.source_id,
+            "source_session_id": source_session_id,
+            "session": {"capture_method": self.capture_method, "capture_status": "unavailable"},
+            "messages": [],
+            "tool_calls": [],
+            "events": [],
+            "limitations": list(self.BASE_LIMITATIONS),
+        }
+        try:
+            loaded = cu.load_session(
+                self.cursor_home,
+                source_session_id,
+                env=self.env,
+                cli_home=self.cli_home,
+            )
+            turns, _tool_results, stats, detail, turn_lims = cu.build_cursor_turns(loaded)
+        except Exception as exc:  # noqa: BLE001
+            base["limitations"] = _merge_limitations(
+                self.BASE_LIMITATIONS, [f"读取 Cursor 会话失败: {type(exc).__name__}: {exc}"]
+            )
+            return base
+        limitations = _merge_limitations(
+            self.BASE_LIMITATIONS, loaded.get("limitations") or [], turn_lims
+        )
+        files = loaded.get("files") or []
+        first = files[0] if files else {}
+        layer = loaded.get("source_layer") or "cursorDiskKV"
+        capture_method = (
+            "cursor_agent_transcript" if layer == "agent_transcripts_jsonl" else "cursor_disk_kv"
+        )
+        return self._bundle_from_turns(
+            source_session_id=source_session_id,
+            loaded=loaded,
+            turns=turns,
+            stats=stats,
+            limitations=limitations,
+            capture_method=capture_method,
+            source_path=loaded.get("path"),
+            source_sha256=first.get("sha256"),
+            source_size=first.get("size"),
+            extra_metadata={
+                "source_layer": layer,
+                "query_log": detail.get("query_log"),
+                "approval_decisions": detail.get("approval_decisions"),
+                "redactions": detail.get("redactions"),
+            },
+        )
+
+    def export_context(self, source_session_id: str) -> dict:
+        bundle = self.read_messages(source_session_id)
+        return {
+            "schema_version": DATA_LAYER_VERSION,
+            "source": self.source_id,
+            "source_session_id": source_session_id,
+            "exported_at": us.now_iso(),
+            "session": bundle.get("session") or {},
+            "messages": bundle.get("messages") or [],
+            "tool_calls": bundle.get("tool_calls") or [],
+            "limitations": bundle.get("limitations") or [],
+            "redaction": {"applied": True, "note": "落盘前已执行确定性脱敏"},
+        }
+
+
 def make_adapter(
     source: str,
     *,
     codex_home=None,
     claude_home=None,
     trae_db=None,
+    antigravity_home=None,
+    cursor_home=None,
+    cursor_cli_home=None,
     env=None,
 ):
     if source == "codex":
@@ -1157,6 +1647,10 @@ def make_adapter(
         return ClaudeAdapter(home=claude_home, env=env)
     if source == "trae":
         return TraeAdapter(db_path=trae_db, env=env)
+    if source == "antigravity":
+        return AntigravityAdapter(home=antigravity_home, env=env)
+    if source == "cursor":
+        return CursorAdapter(home=cursor_home, cli_home=cursor_cli_home, env=env)
     raise ValueError(f"未知来源: {source}")
 
 
@@ -1165,15 +1659,34 @@ def detect_sources(
     codex_home=None,
     claude_home=None,
     trae_db=None,
+    antigravity_home=None,
+    cursor_home=None,
+    cursor_cli_home=None,
+    include_new_sources: bool = False,
+    sources=None,
     env=None,
 ) -> list[dict]:
+    if sources is not None:
+        order = list(sources)
+    elif (
+        include_new_sources
+        or antigravity_home is not None
+        or cursor_home is not None
+        or cursor_cli_home is not None
+    ):
+        order = list(us.FIVE_SOURCE_ORDER)
+    else:
+        order = list(us.SOURCE_ORDER)
     results = []
-    for source in us.SOURCE_ORDER:
+    for source in order:
         adapter = make_adapter(
             source,
             codex_home=codex_home,
             claude_home=claude_home,
             trae_db=trae_db,
+            antigravity_home=antigravity_home,
+            cursor_home=cursor_home,
+            cursor_cli_home=cursor_cli_home,
             env=env,
         )
         try:

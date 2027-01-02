@@ -65,6 +65,7 @@ BUNDLE_SCHEMA_VERSION = "agenttransfer.sessions.v1"
 IMPORTED_SOURCE = "imported"
 SOURCE_LABEL_EXTRA = {IMPORTED_SOURCE: "导入的会话"}
 SOURCE_ORDER = tuple(us.SOURCE_ORDER)
+FIVE_SOURCE_ORDER = tuple(us.FIVE_SOURCE_ORDER)
 ACTIVE_JOB_STATUSES = ("queued", "running")
 TERMINAL_JOB_STATUSES = ("succeeded", "failed", "cancelled")
 MAX_JOB_LOG_LINES = 200
@@ -274,15 +275,31 @@ class ConsoleService:
         except OSError:
             return None
 
+    def _five_mode(self) -> bool:
+        return bool(
+            "antigravity_home" in self.source_paths
+            or "cursor_home" in self.source_paths
+            or "cursor_cli_home" in self.source_paths
+            or self.source_paths.get("include_new_sources")
+        )
+
+    def _source_order(self) -> tuple:
+        return FIVE_SOURCE_ORDER if self._five_mode() else SOURCE_ORDER
+
     def _scan_kwargs(self) -> dict:
         kwargs: dict = {}
         for key, value in (
             ("codex_home", self.source_paths.get("codex_home")),
             ("claude_home", self.source_paths.get("claude_home")),
             ("trae_db", self.source_paths.get("trae_db")),
+            ("antigravity_home", self.source_paths.get("antigravity_home")),
+            ("cursor_home", self.source_paths.get("cursor_home")),
+            ("cursor_cli_home", self.source_paths.get("cursor_cli_home")),
         ):
             if value:
                 kwargs[key] = str(value)
+        if self._five_mode():
+            kwargs["include_new_sources"] = True
         return kwargs
 
     def _hook_project_roots(self) -> list[str]:
@@ -331,12 +348,21 @@ class ConsoleService:
             except Exception:  # noqa: BLE001
                 pass
         kwargs = {}
-        value = self.source_paths.get("codex_home") if source == "codex" else None
-        value = value or (self.source_paths.get("claude_home") if source == "claude" else None)
-        value = value or (self.source_paths.get("trae_db") if source == "trae" else None)
-        key = {"codex": "codex_home", "claude": "claude_home", "trae": "trae_db"}.get(source)
+        key_map = {
+            "codex": "codex_home",
+            "claude": "claude_home",
+            "trae": "trae_db",
+            "antigravity": "antigravity_home",
+            "cursor": "cursor_home",
+        }
+        key = key_map.get(source)
+        value = self.source_paths.get(key) if key else None
         if key and value:
             kwargs[key] = str(value)
+        if source == "cursor":
+            cli_home = self.source_paths.get("cursor_cli_home")
+            if cli_home:
+                kwargs["cursor_cli_home"] = str(cli_home)
         return adapters.make_adapter(source, **kwargs)
 
     @staticmethod
@@ -813,7 +839,7 @@ class ConsoleService:
         rows = {item["id"]: item for item in ud.list_sources(self.db)}
         counts = self._source_counts()
         views: list[dict] = []
-        for source in SOURCE_ORDER:
+        for source in self._source_order():
             row = rows.get(source) or {
                 "id": source,
                 "label": self.source_label(source),
@@ -881,7 +907,7 @@ class ConsoleService:
             views.append(view)
         extras: list[dict] = []
         for source, count in sorted(counts.items()):
-            if source in SOURCE_ORDER:
+            if source in self._source_order():
                 continue
             extras.append(
                 {
@@ -908,7 +934,7 @@ class ConsoleService:
         self._ensure_hooks_current()
         self._sync_trae_outbox()
         source = str((body or {}).get("source") or "")
-        if source not in SOURCE_ORDER:
+        if source not in self._source_order():
             raise ConsoleError("bad_request", f"未知来源: {source}")
         adapter = self._adapter(source)
         try:
@@ -929,7 +955,7 @@ class ConsoleService:
         self._ensure()
         source = str((body or {}).get("source") or "")
         action = str((body or {}).get("action") or "")
-        if source not in SOURCE_ORDER:
+        if source not in self._source_order():
             raise ConsoleError("bad_request", f"未知来源: {source}")
         if action == "pause":
             self._auto_config_backup("暂停采集前自动备份")
@@ -1929,15 +1955,16 @@ class ConsoleService:
         self._sync_trae_outbox()
         body = body or {}
         requested = body.get("sources")
+        order = self._source_order()
         if requested is None:
-            source_list = list(SOURCE_ORDER)
+            source_list = list(order)
         elif isinstance(requested, str):
             source_list = [requested]
         elif isinstance(requested, list):
             source_list = [str(item) for item in requested]
         else:
             raise ConsoleError("bad_request", "sources 必须是数组或字符串")
-        invalid = [item for item in source_list if item not in SOURCE_ORDER]
+        invalid = [item for item in source_list if item not in order]
         if invalid or not source_list:
             raise ConsoleError("bad_request", "来源列表无效: " + ", ".join(invalid or ["空"]))
         max_sessions = _safe_limit(body.get("max_sessions"), default=200, maximum=1000)

@@ -40,7 +40,7 @@
       "properties": {
         "kind": {
           "type": "string",
-          "enum": ["legacy", "codex", "trae", "claude", "manual"]
+          "enum": ["legacy", "codex", "trae", "claude", "antigravity", "cursor", "manual"]
         },
         "tool": { "$ref": "#/$defs/notEmptyText" },
         "product": { "$ref": "#/$defs/notEmptyText" },

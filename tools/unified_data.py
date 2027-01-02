@@ -482,6 +482,9 @@ def scan_source(
     codex_home=None,
     claude_home=None,
     trae_db=None,
+    antigravity_home=None,
+    cursor_home=None,
+    cursor_cli_home=None,
     env=None,
     max_sessions: int = 200,
     include_hidden: bool = False,
@@ -501,6 +504,9 @@ def scan_source(
         codex_home=codex_home,
         claude_home=claude_home,
         trae_db=trae_db,
+        antigravity_home=antigravity_home,
+        cursor_home=cursor_home,
+        cursor_cli_home=cursor_cli_home,
         env=env,
     )
     try:
@@ -676,6 +682,10 @@ def scan_all(
     codex_home=None,
     claude_home=None,
     trae_db=None,
+    antigravity_home=None,
+    cursor_home=None,
+    cursor_cli_home=None,
+    include_new_sources: bool = False,
     env=None,
     max_sessions: int = 200,
     include_hidden: bool = False,
@@ -685,7 +695,17 @@ def scan_all(
     path = Path(db_path)
     ensure_schema(path)
     started = now_iso()
-    source_list = list(sources or SOURCE_ORDER)
+    if sources:
+        source_list = list(sources)
+    elif (
+        include_new_sources
+        or antigravity_home is not None
+        or cursor_home is not None
+        or cursor_cli_home is not None
+    ):
+        source_list = list(us.FIVE_SOURCE_ORDER)
+    else:
+        source_list = list(SOURCE_ORDER)
     reports = {}
     for index, source in enumerate(source_list):
         if cancel_event is not None and cancel_event.is_set():
@@ -707,6 +727,9 @@ def scan_all(
             codex_home=codex_home,
             claude_home=claude_home,
             trae_db=trae_db,
+            antigravity_home=antigravity_home,
+            cursor_home=cursor_home,
+            cursor_cli_home=cursor_cli_home,
             env=env,
             max_sessions=max_sessions,
             include_hidden=include_hidden,
@@ -1163,6 +1186,11 @@ def detect_and_record(
     codex_home=None,
     claude_home=None,
     trae_db=None,
+    antigravity_home=None,
+    cursor_home=None,
+    cursor_cli_home=None,
+    include_new_sources: bool = False,
+    sources=None,
     env=None,
 ) -> list[dict]:
     path = Path(db_path)
@@ -1171,6 +1199,11 @@ def detect_and_record(
         codex_home=codex_home,
         claude_home=claude_home,
         trae_db=trae_db,
+        antigravity_home=antigravity_home,
+        cursor_home=cursor_home,
+        cursor_cli_home=cursor_cli_home,
+        include_new_sources=include_new_sources,
+        sources=sources,
         env=env,
     )
     for info in results:

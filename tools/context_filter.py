@@ -29,7 +29,14 @@ DEFAULT_BUDGET_TOKENS = 8000
 BUDGET_PRESETS = (4000, 8000)
 SAFETY_FACTOR = 1.25
 DEFAULT_TARGET_WINDOW_RATIO = 0.15
-TARGETS = ("generic", "trae_workspace", "claude_workspace", "codex_thread")
+TARGETS = (
+    "generic",
+    "trae_workspace",
+    "claude_workspace",
+    "codex_thread",
+    "antigravity_workspace",
+    "cursor_workspace",
+)
 MODES = ("basic", "smart")
 SELECTABLE_ROLES = ("user", "assistant")
 
@@ -894,6 +901,48 @@ def _trae_rules_pointer(plan_id: str, history_label: str) -> str:
     )
 
 
+def _antigravity_rules_pointer(
+    plan_id: str, history_label: str, *, passport_id: str | None = None
+) -> str:
+    return (
+        "<!-- agenttransfer-switch-handoff:start -->\n"
+        "# AgentTransfer 接手引导（短规则）\n\n"
+        f"- 交接包 ID：`{passport_id or 'unknown'}`\n"
+        f"- 计划指纹：`{plan_id}`\n"
+        "- 接手启动正文：工作区根目录 `AGENTTRANSFER_HANDOFF.md`（相对路径，只读一次；本规则不重复全文）。\n"
+        f"- 按需历史索引：`{history_label}`（相对工作区根目录）。\n"
+        "- 仅在需要既往细节时按索引检索；未加载项与缺失项按 unavailable 处理，不猜测原决定。\n"
+        "<!-- agenttransfer-switch-handoff:end -->\n"
+    )
+
+
+def _gemini_md_pointer() -> str:
+    return (
+        "<!-- agenttransfer-switch-handoff:start -->\n"
+        "@[AGENTTRANSFER_HANDOFF.md](AGENTTRANSFER_HANDOFF.md)\n"
+        "<!-- agenttransfer-switch-handoff:end -->\n"
+    )
+
+
+def _cursor_rules_pointer(
+    plan_id: str, history_label: str, *, passport_id: str | None = None
+) -> str:
+    return (
+        "---\n"
+        "description: AgentTransfer 跨工具接手上下文与项目约束引导\n"
+        "globs:\n"
+        "alwaysApply: true\n"
+        "---\n"
+        "<!-- agenttransfer-switch-handoff:start -->\n"
+        "# AgentTransfer 接手引导（Cursor 工作区规则）\n\n"
+        f"- 交接包 ID：`{passport_id or 'unknown'}`\n"
+        f"- 计划指纹：`{plan_id}`\n"
+        "- 优先阅读工作区根目录 `AGENTTRANSFER_HANDOFF.md`（相对路径，只读一次；本规则不重复全文）。\n"
+        f"- 历史细节通过 `agenttransfer-passport` MCP 或 `{history_label}` 按需检索；缺失项按 unavailable 处理，不猜测原决定。\n"
+        "<!-- agenttransfer-switch-handoff:end -->\n"
+    )
+
+
 def _trae_hook_prompt(plan_id: str, history_label: str) -> str:
     return (
         f"[AgentTransfer] 接手计划 `{plan_id}` 已就绪。若本会话尚未载入该计划，请读取工作区根目录 "
@@ -995,18 +1044,44 @@ def _entry_channels(target: str, workspace_mode: str, total_items: int | None = 
         return ["claude_md_pointer", "handoff_file"]
     if target == "trae_workspace":
         return ["trae_rules_pointer", "trae_hook_prompt", "handoff_file"]
+    if target == "antigravity_workspace":
+        return ["antigravity_rules_pointer", "gemini_md_pointer", "handoff_file"]
+    if target == "cursor_workspace":
+        return ["cursor_rules_pointer", "handoff_file"]
     return ["agents_md_pointer", "handoff_file"]
 
 
-def _workspace_pointer_texts(plan_id: str, target: str, history_label: str, workspace_mode: str) -> dict:
+def _workspace_pointer_texts(
+    plan_id: str,
+    target: str,
+    history_label: str,
+    workspace_mode: str,
+    *,
+    passport_id: str | None = None,
+) -> dict:
     texts: dict[str, str] = {}
-    if target in ("claude_workspace", "trae_workspace", "generic"):
+    if target in (
+        "claude_workspace",
+        "trae_workspace",
+        "generic",
+        "antigravity_workspace",
+        "cursor_workspace",
+    ):
         texts["handoff_file"] = True  # marker; actual handoff rendered separately
     if target == "claude_workspace":
         texts["claude_md_block"] = _claude_entry_block(plan_id, history_label)
     elif target == "trae_workspace":
         texts["trae_rules_text"] = _trae_rules_pointer(plan_id, history_label)
         texts["trae_hook_prompt"] = _trae_hook_prompt(plan_id, history_label)
+    elif target == "antigravity_workspace":
+        texts["antigravity_rules_text"] = _antigravity_rules_pointer(
+            plan_id, history_label, passport_id=passport_id
+        )
+        texts["gemini_md_block"] = _gemini_md_pointer()
+    elif target == "cursor_workspace":
+        texts["cursor_rules_text"] = _cursor_rules_pointer(
+            plan_id, history_label, passport_id=passport_id
+        )
     else:
         texts["agents_md_block"] = _agents_md_pointer(
             plan_id, history_label, codex_native=(target == "codex_thread" and workspace_mode == "plain")
@@ -1035,7 +1110,13 @@ def _render_final(
     workspace_mode: str,
     counts: dict,
 ) -> dict:
-    pointers = _workspace_pointer_texts(plan_id, target, history_label, workspace_mode)
+    pointers = _workspace_pointer_texts(
+        plan_id,
+        target,
+        history_label,
+        workspace_mode,
+        passport_id=(snapshot.get("manifest") or {}).get("passport_id"),
+    )
     if target == "codex_thread":
         agents_block = pointers.get("agents_md_block")
         rendered = _render_codex_payload(
@@ -1097,6 +1178,11 @@ def _render_final(
     elif target == "trae_workspace":
         channels["trae_rules_pointer"] = estimate_text(pointers["trae_rules_text"])
         channels["trae_hook_prompt"] = estimate_text(pointers["trae_hook_prompt"])
+    elif target == "antigravity_workspace":
+        channels["antigravity_rules_pointer"] = estimate_text(pointers["antigravity_rules_text"])
+        channels["gemini_md_pointer"] = estimate_text(pointers["gemini_md_block"])
+    elif target == "cursor_workspace":
+        channels["cursor_rules_pointer"] = estimate_text(pointers["cursor_rules_text"])
     else:
         channels["agents_md_pointer"] = estimate_text(pointers["agents_md_block"])
     payload_raw = sum(channels.values())
@@ -1292,7 +1378,13 @@ def build_context_plan(
         workspace_mode=workspace_mode,
     )
     fixed_cost = fixed_probe + 24
-    pointers_probe = _workspace_pointer_texts("cp_000000000000", target, history_label, workspace_mode)
+    pointers_probe = _workspace_pointer_texts(
+        "cp_000000000000",
+        target,
+        history_label,
+        workspace_mode,
+        passport_id=(snapshot.get("manifest") or {}).get("passport_id"),
+    )
     pointer_cost = 0
     for key, value in pointers_probe.items():
         if key == "handoff_file":

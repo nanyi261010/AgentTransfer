@@ -1,6 +1,6 @@
 # Passport MCP 桥使用说明
 
-- 目标：让 TRAE、Claude Code、Codex 等支持 MCP 的宿主，按需读取 Agent Passport 的消息、工具结果、规则、证据和运行时状态。
+- 目标：让 TRAE、Claude Code、Cursor、Antigravity、Codex 等支持 MCP 的宿主，按需读取 Agent Passport 的消息、工具结果、规则、证据和运行时状态。
 - 性质：**读工具桥 + 一个显式写侧工具**，不是 TRAE 原生会话导入。
 - 边界：不创建宿主会话，不调用模型，不执行工具；读工具不修改 Passport。写侧工具 `agenttransfer_capture` 只新建一份 Passport，不修改当前被读取的 Passport。
 - 自述边界：capture 的 `conversation` 固定为 `partial`，决策区分 `decided` / `inferred`；不得把它包装成完整会话。
@@ -151,6 +151,48 @@ args = [
   "--passport",
   "D:/path/to/passport",
 ]
+```
+
+### Cursor
+
+项目根目录 `.cursor/mcp.json`（接手到「Cursor 工作区」时由 AgentTransfer 自动备份并合并写入）：
+
+```json
+{
+  "mcpServers": {
+    "agenttransfer-passport": {
+      "command": "python",
+      "args": [
+        "D:/path/to/AgentTransfer/tools/passport_mcp.py",
+        "--passport",
+        "D:/path/to/passport",
+        "--passport-id",
+        "ap-xxxx"
+      ]
+    }
+  }
+}
+```
+
+### Antigravity（反重力）
+
+全局 `~/.gemini/config/mcp_config.json`（接手到「Antigravity 工作区」并勾选写入全局 MCP 时，自动生成时间戳备份并按唯一键合并）：
+
+```json
+{
+  "mcpServers": {
+    "agenttransfer-passport-ap-xxxx": {
+      "command": "python",
+      "args": [
+        "D:/path/to/AgentTransfer/tools/passport_mcp.py",
+        "--passport",
+        "D:/path/to/passport",
+        "--passport-id",
+        "ap-xxxx"
+      ]
+    }
+  }
+}
 ```
 
 ---

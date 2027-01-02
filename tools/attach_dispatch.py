@@ -20,7 +20,14 @@ import passport as pp
 import passport_common as pc
 import trae_hooks as th
 
-TARGETS = ("generic", "trae_workspace", "claude_workspace", "codex_thread")
+TARGETS = (
+    "generic",
+    "trae_workspace",
+    "claude_workspace",
+    "codex_thread",
+    "antigravity_workspace",
+    "cursor_workspace",
+)
 TARGET_AUTOMATION = {
     "generic": {
         "level": "materials_only",
@@ -40,6 +47,16 @@ TARGET_AUTOMATION = {
     "codex_thread": {
         "level": "experimental_codex_thread",
         "label": "实验性：新建 Codex 线程并注入历史",
+        "requires_repo": True,
+    },
+    "antigravity_workspace": {
+        "level": "antigravity_workspace_mcp",
+        "label": "Antigravity 工作区 + MCP 配置（隔离工作树）",
+        "requires_repo": True,
+    },
+    "cursor_workspace": {
+        "level": "cursor_workspace_mcp",
+        "label": "Cursor 工作区 + MCP 配置（隔离工作树）",
         "requires_repo": True,
     },
 }
@@ -345,6 +362,24 @@ def _write_entry_files(
                 track(claude_md)
                 _replace_managed_block(claude_md, texts.get("claude_md_block") or "")
                 record(claude_md, "claude_entry")
+            elif target == "antigravity_workspace":
+                rules_path = workspace / ".agents" / "rules" / "agenttransfer_handoff.md"
+                track(rules_path)
+                pc.write_text_atomic(
+                    rules_path, texts.get("antigravity_rules_text") or ""
+                )
+                record(rules_path, "antigravity_rules")
+                gemini_md = workspace / "GEMINI.md"
+                track(gemini_md)
+                _replace_managed_block(gemini_md, texts.get("gemini_md_block") or "")
+                record(gemini_md, "gemini_entry")
+            elif target == "cursor_workspace":
+                rules_path = workspace / ".cursor" / "rules" / "agenttransfer-handoff.mdc"
+                track(rules_path)
+                pc.write_text_atomic(
+                    rules_path, texts.get("cursor_rules_text") or ""
+                )
+                record(rules_path, "cursor_rules")
             elif target == "codex_thread" and workspace_mode == "plain":
                 agents_md = workspace / "AGENTS.md"
                 track(agents_md)
@@ -619,8 +654,10 @@ def _dispatch_with_plan(
     codex_bin: str | Path | None,
     codex_home: str | Path | None,
     claude_bin: str | None,
-    timeout: float,
-    arm_trae_hooks: bool,
+    cursor_bin: str | None = None,
+    antigravity_bin: str | None = None,
+    timeout: float = 120.0,
+    arm_trae_hooks: bool = False,
     trae_hooks_db: str | Path | None,
     runtime: str | Path | None,
     context_options: dict | None,
@@ -829,6 +866,104 @@ def _dispatch_with_plan(
         _persist_report(attach)
         return attach
 
+    if target in ("antigravity_workspace", "cursor_workspace"):
+        if target == "antigravity_workspace":
+            attach = pp.attach_antigravity_workspace(
+                passport_path,
+                repo_path,
+                root_path,
+                open_workspace=False,
+                accept_git_snapshot=accept_git_snapshot,
+                target_model=target_model,
+                target_model_provider=target_model_provider,
+                antigravity_bin=antigravity_bin,
+            )
+        else:
+            attach = pp.attach_cursor_workspace(
+                passport_path,
+                repo_path,
+                root_path,
+                open_workspace=False,
+                accept_git_snapshot=accept_git_snapshot,
+                target_model=target_model,
+                target_model_provider=target_model_provider,
+                cursor_bin=cursor_bin,
+            )
+        workspace_mode = attach.get("workspace_mode") or workspace_mode
+        actual_workspace = Path(str(attach["workspace"])).resolve()
+        actual_materials = _materials_dir(attach).resolve()
+        if str(actual_workspace) != str(Path(str(predicted.get("workspace"))).resolve()):
+            predicted["workspace"] = actual_workspace
+            predicted["materials"] = actual_materials
+            history_label = _history_label_for(target, workspace_mode, predicted, actual_materials)
+            try:
+                plan = cf.build_context_plan(
+                    passport_path,
+                    target,
+                    context_options or {},
+                    workspace=actual_workspace,
+                    workspace_mode=workspace_mode,
+                    history_label=history_label,
+                    plan_sha256_expected=(context_options or {}).get("plan_sha256"),
+                )
+            except cf.ContextPlanError as exc:
+                raise pp.AttachError(exc.code, exc.message, exc.details) from exc
+        history_info = _write_entry_files(
+            attach, target, plan, workspace_mode=workspace_mode, materials_dir=actual_materials
+        )
+        if open_workspace:
+            try:
+                if target == "antigravity_workspace":
+                    attach["open"] = pp.open_antigravity_workspace(
+                        actual_workspace, antigravity_bin=antigravity_bin
+                    )
+                else:
+                    attach["open"] = pp.open_cursor_workspace(
+                        actual_workspace, cursor_bin=cursor_bin
+                    )
+                attach["open"]["requested"] = True
+            except Exception as exc:  # noqa: BLE001
+                warning = (
+                    "antigravity_open_failed"
+                    if target == "antigravity_workspace"
+                    else "cursor_open_failed"
+                )
+                attach.setdefault("warnings", []).append(warning)
+                attach["open"] = {
+                    "requested": True,
+                    "opened": False,
+                    "mode": "none",
+                    "reason": type(exc).__name__,
+                    "workspace": str(actual_workspace),
+                    "native_session": False,
+                }
+        integration_key = (
+            "cursor_integration"
+            if target == "cursor_workspace"
+            else "antigravity_integration"
+        )
+        integration = attach.get(integration_key) or {}
+        mcp_status = (
+            "configured"
+            if integration.get("written")
+            else (integration.get("reason") or integration.get("status") or "not_configured")
+        )
+        _decorate_report(
+            attach,
+            plan,
+            target=target,
+            workspace_mode=workspace_mode,
+            materials_dir=actual_materials,
+            history_info=history_info,
+        )
+        attach["availability"] = _availability(
+            attach, plan, entry_exists=True, mcp_status=mcp_status
+        )
+        attach["entry_channels"] = plan.get("entry_channels")
+        attach["warnings"] = list(dict.fromkeys(attach.get("warnings") or []))
+        _persist_report(attach)
+        return attach
+
     # trae_workspace
     attach = pp.attach_trae_workspace(
         passport_path,
@@ -928,6 +1063,8 @@ def dispatch_attach(
     codex_bin: str | Path | None = None,
     codex_home: str | Path | None = None,
     claude_bin: str | None = None,
+    cursor_bin: str | None = None,
+    antigravity_bin: str | None = None,
     timeout: float = 120.0,
     arm_trae_hooks: bool = False,
     trae_hooks_db: str | Path | None = None,
@@ -942,7 +1079,7 @@ def dispatch_attach(
     if target not in TARGETS:
         raise pp.AttachError(
             "bad_target",
-            "attach 目标必须是 generic、trae_workspace、claude_workspace 或 codex_thread。",
+            "attach 目标必须是 generic、trae_workspace、claude_workspace、codex_thread、antigravity_workspace 或 cursor_workspace。",
             {"target": target, "allowed": list(TARGETS)},
         )
     for name, value in (
@@ -994,6 +1131,8 @@ def dispatch_attach(
         codex_bin=codex_bin,
         codex_home=codex_home,
         claude_bin=claude_bin,
+        cursor_bin=cursor_bin,
+        antigravity_bin=antigravity_bin,
         timeout=timeout,
         arm_trae_hooks=arm_trae_hooks,
         trae_hooks_db=trae_hooks_db,
@@ -1188,12 +1327,18 @@ def reconnect_attach(
         materials_dir=materials,
         history_info=history_info,
     )
+    if target == "cursor_workspace":
+        reconnect_mcp_status = (result.get("cursor_integration") or {}).get("status")
+    elif target == "antigravity_workspace":
+        reconnect_mcp_status = (result.get("antigravity_integration") or {}).get("status")
+    else:
+        reconnect_mcp_status = ((result.get("host_integrations") or {}).get("trae_mcp") or {}).get("status")
     result["availability"] = _availability(
         result,
         plan,
         entry_exists=ok_entry,
         hook_status=result.get("hooks_injection"),
-        mcp_status=((result.get("host_integrations") or {}).get("trae_mcp") or {}).get("status"),
+        mcp_status=reconnect_mcp_status,
         desktop_status=(result.get("claude_desktop") or {}).get("status") if target == "claude_workspace" else None,
     )
     result["reconnect"] = {
@@ -1202,7 +1347,13 @@ def reconnect_attach(
         "workspace_recreated": False,
         "git_restored": False,
         "old_workspace": str(workspace_path),
-        "requires_new_session": target in ("claude_workspace", "trae_workspace", "generic"),
+        "requires_new_session": target in (
+            "claude_workspace",
+            "trae_workspace",
+            "generic",
+            "antigravity_workspace",
+            "cursor_workspace",
+        ),
     }
     reconnect_warnings = ["slim_reconnect_updated_managed_entries"]
     if legacy_plain:

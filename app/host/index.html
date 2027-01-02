@@ -156,11 +156,12 @@
             <div class="source-tabs" id="detach-sources">
               <button type="button" data-source="claude" class="on">Claude Code</button>
               <button type="button" data-source="codex">Codex</button>
+              <button type="button" data-source="cursor">Cursor</button>
+              <button type="button" data-source="antigravity">Antigravity</button>
               <button type="button" data-source="trae">TRAE</button>
-              <div class="source-more" id="detach-other-sources">
-                <button type="button" data-source="paste">粘贴对话文本</button>
-              </div>
+              <button type="button" data-source="paste">粘贴对话文本</button>
             </div>
+            <div class="filter-badge" id="detach-filter-badge" hidden></div>
             <div class="source-note" hidden></div>
 
         <div id="detach-claude">
@@ -180,7 +181,6 @@
           <div class="source-toolbar">
             <div class="source-line" id="codex-detect-line" hidden></div>
             <div class="source-toolbar-actions">
-              <div class="filter-badge" id="detach-filter-badge" hidden></div>
               <button class="btn ghost small" id="btn-refresh-codex" type="button">刷新</button>
             </div>
           </div>
@@ -192,6 +192,57 @@
           </div>
           <div class="table-wrap"><table class="table" id="detach-codex-table"></table></div>
           <div class="warn-line" id="detach-codex-note" hidden></div>
+        </div>
+
+        <div id="detach-cursor" hidden>
+          <div class="source-toolbar">
+            <div class="source-line" id="cursor-detect-line" hidden></div>
+            <div class="source-toolbar-actions">
+              <button class="btn ghost small" id="btn-refresh-cursor" type="button">刷新</button>
+            </div>
+          </div>
+          <div class="path-extra" id="cursor-home-wrap" hidden>
+            <label>Cursor User 数据目录（只读）
+              <span class="input-row"><input id="detach-cursor-home" type="text" placeholder="默认 %APPDATA%\Cursor\User；只读探测" autocomplete="off" spellcheck="false"><button class="btn ghost" id="btn-pick-cursor-home" type="button">选择目录</button></span>
+            </label>
+            <label>Cursor CLI Transcript 目录（可选，只读）
+              <span class="input-row"><input id="detach-cursor-cli-home" type="text" placeholder="默认 ~/.cursor；仅回退读取 agent-transcripts" autocomplete="off" spellcheck="false"><button class="btn ghost" id="btn-pick-cursor-cli-home" type="button">选择目录</button></span>
+            </label>
+          </div>
+          <div class="session-filter" id="cursor-session-filter" hidden>
+            <span class="hint" id="cursor-session-summary"></span>
+            <label class="session-toggle"><input id="cursor-show-hidden" type="checkbox">显示空会话 / 归档草稿</label>
+          </div>
+          <div class="table-wrap"><table class="table" id="detach-cursor-table"></table></div>
+          <div class="warn-line" id="detach-cursor-note" hidden></div>
+          <details class="fold-card" id="detach-cursor-tech">
+            <summary>来源说明（只读边界）</summary>
+            <div class="note-line info" id="detach-cursor-limitations"></div>
+          </details>
+        </div>
+
+        <div id="detach-antigravity" hidden>
+          <div class="source-toolbar">
+            <div class="source-line" id="antigravity-detect-line" hidden></div>
+            <div class="source-toolbar-actions">
+              <button class="btn ghost small" id="btn-refresh-antigravity" type="button">刷新</button>
+            </div>
+          </div>
+          <div class="path-extra" id="antigravity-home-wrap" hidden>
+            <label>Antigravity 数据目录（只读）
+              <span class="input-row"><input id="detach-antigravity-home" type="text" placeholder="默认 ~/.gemini/antigravity；只读探测" autocomplete="off" spellcheck="false"><button class="btn ghost" id="btn-pick-antigravity-home" type="button">选择目录</button></span>
+            </label>
+          </div>
+          <div class="session-filter" id="antigravity-session-filter" hidden>
+            <span class="hint" id="antigravity-session-summary"></span>
+            <label class="session-toggle"><input id="antigravity-show-hidden" type="checkbox">显示后台子代理 / 执行记录</label>
+          </div>
+          <div class="table-wrap"><table class="table" id="detach-antigravity-table"></table></div>
+          <div class="warn-line" id="detach-antigravity-note" hidden></div>
+          <details class="fold-card" id="detach-antigravity-tech">
+            <summary>来源说明（只读边界）</summary>
+            <div class="note-line info" id="detach-antigravity-limitations"></div>
+          </details>
         </div>
 
         <div id="detach-trae" hidden>
@@ -536,7 +587,7 @@
               </div>
               <div class="target-block">
                 <div class="target-block-head">
-                  <span class="kicker">选择接手工具 <span class="help-tip" title="TRAE、Claude Code、Codex 三端接手只支持关联包含项目源码的真实项目；仅导出材料会输出交接文件。">?</span></span>
+                  <span class="kicker">选择接手工具 <span class="help-tip" title="三端接手只支持关联真实项目；Cursor / Antigravity 与 Codex 接手同样只支持关联包含项目源码的真实项目目录；仅导出材料会输出交接文件。">?</span></span>
                 </div>
                 <div class="target-grid" id="passport-target-cards" role="radiogroup" aria-label="选择接手工具">
                   <button type="button" class="target-card on" data-target="trae_workspace" role="radio" aria-checked="true">
@@ -544,6 +595,12 @@
                   </button>
                   <button type="button" class="target-card" data-target="claude_workspace" role="radio" aria-checked="false">
                     <span class="target-ico claude">C</span><span class="target-name">Claude Code</span><span class="target-radio" aria-hidden="true"></span>
+                  </button>
+                  <button type="button" class="target-card" data-target="cursor_workspace" role="radio" aria-checked="false">
+                    <span class="target-ico cursor">Cu</span><span class="target-name">Cursor 工作区</span><span class="target-radio" aria-hidden="true"></span>
+                  </button>
+                  <button type="button" class="target-card" data-target="antigravity_workspace" role="radio" aria-checked="false">
+                    <span class="target-ico antigravity">Ag</span><span class="target-name">Antigravity 工作区</span><span class="target-radio" aria-hidden="true"></span>
                   </button>
                   <button type="button" class="target-card" data-target="codex_thread" role="radio" aria-checked="false">
                     <span class="target-ico codex">X</span><span class="target-name">Codex 新线程</span><span class="target-radio" aria-hidden="true"></span>
@@ -555,6 +612,8 @@
                 <select id="passport-target" class="visually-hidden-select" tabindex="-1" aria-hidden="true">
                   <option value="trae_workspace" selected>TRAE 工作区（真实项目：规则 + 历史检索连接 + 接手提示入口）</option>
                   <option value="claude_workspace">Claude Code 工作区（真实项目：CLAUDE.md + MCP）</option>
+                  <option value="cursor_workspace">Cursor 工作区（真实项目：.cursor/rules + .cursor/mcp.json）</option>
+                  <option value="antigravity_workspace">Antigravity 工作区（真实项目：.agents/rules + GEMINI.md + MCP）</option>
                   <option value="codex_thread">Codex 新线程（实验性：真实项目目录 + 注入历史）</option>
                   <option value="generic">仅导出交接材料（写文件，不打开 Agent）</option>
                 </select>
@@ -562,7 +621,7 @@
             </div>
 
             <div class="form-grid config-fields">
-              <label id="passport-repo-label" hidden><span id="passport-repo-title">项目目录（必选） <span class="help-tip" title="三端接手需要指向包含项目源码的真实项目目录；优先使用 Git 仓库，无 Git 时复制完整源码到独立工作区。">?</span></span>
+              <label id="passport-repo-label" hidden><span id="passport-repo-title">项目目录（必选） <span class="help-tip" title="接手需要指向包含项目源码的真实项目目录；优先使用 Git 仓库，无 Git 时复制完整源码到独立工作区。">?</span></span>
                 <span class="input-row"><input id="passport-repo" type="text" placeholder="选择真实项目目录（优先 Git 仓库）" autocomplete="off" spellcheck="false"><button class="btn ghost" id="btn-pick-passport-repo" type="button">选择目录</button></span>
               </label>
               <label id="passport-root-label" hidden><span>独立工作区根目录 <span class="help-tip" title="独立工作区会建在项目目录之外，恢复过程不修改原项目的 HEAD 和工作区。">?</span></span>
@@ -572,7 +631,7 @@
                 <span class="input-row"><input id="passport-out" type="text" placeholder="选择空的输出目录" autocomplete="off" spellcheck="false"><button class="btn ghost" id="btn-pick-passport-out" type="button">选择目录</button></span>
               </label>
             </div>
-            <label class="check-line" id="passport-open-line" hidden><input id="passport-open" type="checkbox" checked>恢复后自动用 TRAE 打开工作区 <span class="help-tip" title="只打开工作区，不创建或接管 TRAE 原生聊天会话。">?</span></label>
+            <label class="check-line" id="passport-open-line" hidden><input id="passport-open" type="checkbox" checked><span id="passport-open-text">恢复后自动用 TRAE 打开工作区</span> <span class="help-tip" id="passport-open-tip" title="只打开工作区，不创建或接管 TRAE 原生聊天会话。">?</span></label>
             <label class="check-line" id="passport-arm-hooks-line" hidden><input id="passport-arm-hooks" type="checkbox" checked>为 TRAE 预备一次性接手提示 <span class="help-tip" title="需在 TRAE 中信任并启用会话自动采集；新会话首次触发时自动带入接手内容。">?</span></label>
             <div class="hint" id="passport-target-note" hidden></div>
             </div>
@@ -714,6 +773,8 @@
               <div class="result-summary" id="passport-result-summary"></div>
               <div class="inline-actions destination-actions" id="passport-destination-actions">
                 <button class="btn ghost" id="btn-open-trae-workspace" type="button" hidden>在 TRAE 中打开工作区</button>
+                <button class="btn ghost" id="btn-open-cursor-workspace" type="button" hidden>在 Cursor 中打开工作区</button>
+                <button class="btn ghost" id="btn-open-antigravity-workspace" type="button" hidden>在 Antigravity 中打开工作区</button>
                 <button class="btn primary" id="btn-open-attach-folder" type="button">打开文件夹</button>
                 <button class="btn ghost" id="btn-copy-attach-path" type="button">复制路径</button>
                 <button class="btn ghost" id="btn-copy-codex-id" type="button" hidden>复制会话编号</button>
@@ -1000,7 +1061,7 @@
         <div class="give-more-grid">
           <a class="give-more-item" id="link-give-switch" data-host-console="give" data-host-anchor="switch-card" href="/legacy?page=advanced&view=give">
             <b>在本机换个 AI 继续</b>
-            <span>选择来源和目标 AI，先预览再执行；支持 Claude 工作区、TRAE 工作区与 Codex 新线程。</span>
+            <span>选择来源和目标 AI，先预览再执行；支持 TRAE、Claude Code、Cursor、Antigravity 工作区与 Codex 新线程。</span>
             <em>打开本机切换 →</em>
           </a>
           <a class="give-more-item" id="link-give-portable" data-host-console="give" data-host-anchor="portable-create-card" href="/legacy?page=advanced&view=give">

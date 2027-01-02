@@ -101,6 +101,8 @@ label > input[type="text"], label > select, label > textarea { margin-top: 5px; 
 .source-badge.codex { color: #8ee8c5; border-color: rgba(74, 222, 128, .28); background: rgba(74, 222, 128, .08); }
 .source-badge.claude { color: #ffd1a6; border-color: rgba(112, 76, 213, .3); background: rgba(112, 76, 213, .09); }
 .source-badge.trae { color: #d0c2ff; border-color: rgba(167, 139, 250, .32); background: rgba(167, 139, 250, .1); }
+.source-badge.cursor { color: #a8e6ff; border-color: rgba(56, 189, 248, .32); background: rgba(56, 189, 248, .1); }
+.source-badge.antigravity { color: #ffd8e2; border-color: rgba(244, 114, 182, .32); background: rgba(244, 114, 182, .1); }
 .source-badge.imported { color: #b9d6ff; border-color: rgba(147, 197, 253, .32); background: rgba(147, 197, 253, .1); }
 
 /* Active task strip */
